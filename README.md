@@ -38,11 +38,14 @@ Nothing, for runs at a summoning bell you've opened yourself. Optional:
 1. In game, type `/xlsettings` and open the **Experimental** tab.
 2. Under **Custom Plugin Repositories**, paste this link into the empty box:
    ```
-   https://raw.githubusercontent.com/Seruthei/AetherMarket/main/repo.json
+   https://raw.githubusercontent.com/Seruthei/AetherPlugins/main/repo.json
    ```
 3. Click **+**, then **Save and Close**.
 4. Type `/xlplugins`, search for **AetherMarket** and click **Install**.
 5. Open it with `/am`, or just open a summoning bell.
+
+That one link also lists AetherTweaks and AetherDuty, so you only need it once. If you added AetherMarket's own link
+before, you can remove it so nothing shows up twice.
 
 Turn off any other undercut or selling plugin first, so they don't both act at the bell. If you use AetherTweaks, turn off
 its Auto-Retry Compare Prices while AetherMarket runs.
