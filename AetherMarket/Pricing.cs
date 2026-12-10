@@ -38,7 +38,7 @@ public static class Pricing
         int raiseTo = Math.Max(1, lowest - Math.Max(1, cfg.UndercutAmount));
         if (!cfg.RaiseWhenCheapest || raiseTo <= currentPrice)
             return new(Verdict.AlreadyCheapest, currentPrice, null, lowest, reference, baits,
-                "You are the cheapest, nothing to do");
+                "Already the lowest price, left as is");
 
         string baitNote = "";
         double upPct = 100.0 * (raiseTo - currentPrice) / currentPrice;
@@ -172,7 +172,7 @@ public static class Pricing
         int target = Math.Max(1, lowest - Math.Max(1, cfg.UndercutAmount));
         if (target >= currentPrice)
             return new(Verdict.AlreadyCheapest, currentPrice, null, lowest, reference, baits,
-                "You are the cheapest, nothing to do");
+                "Already the lowest price, left as is");
 
         if (!guards)
             return new(Verdict.Undercut, currentPrice, target, lowest, reference, baits,

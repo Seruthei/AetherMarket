@@ -266,7 +266,7 @@ public partial class Configuration : IPluginConfiguration
     public BellChoice BellChoice { get; set; } = BellChoice.Nearest;
     /// <summary>City to teleport to when no bell is near and the inn room can't be reached (index into Errands.HomeCities).</summary>
     public int BellCity { get; set; } = 1;
-    /// <summary>The bell saved with "Use the bell I'm standing at".</summary>
+    /// <summary>The bell saved with "Save this bell".</summary>
     public SavedBell? PickedBell { get; set; }
     /// <summary>Retainer ID → the character it belongs to (for the Listings and Sales pages across characters).</summary>
     public Dictionary<ulong, string> RetainerOwners { get; set; } = new();

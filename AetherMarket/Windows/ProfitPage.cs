@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
+using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using AetherMarket.Profit;
 
@@ -12,35 +13,52 @@ namespace AetherMarket.Windows;
 /// <summary>The "Make gil" page: pick a tool, see its best options for your world.</summary>
 internal static class ProfitPage
 {
-    private sealed record Info(ToolId Id, string Name, string About);
+    private sealed record Info(ToolId Id, string Name, FontAwesomeIcon Icon, string About);
 
     private static readonly (string Group, Info[] Tools)[] Groups =
     {
         ("MAKE & GATHER", new Info[]
         {
-            new(ToolId.Crafting, "Crafting", "What's worth crafting, with materials at their cheapest."),
-            new(ToolId.Gathering, "Gathering", "What miners and botanists can bring back that sells."),
-            new(ToolId.GatherMaps, "Map gathering", "Which timeworn map to use your gathering allowance on. Gather & Chill can fetch it for you."),
-            new(ToolId.Drops, "Monster drops", "What monsters drop that sells, and where they are."),
-            new(ToolId.Retainers, "Retainer ventures", "What to send each retainer for, counting how fast it will sell."),
-            new(ToolId.Leves, "Crafting leves", "Leves whose turn-ins are cheap to buy, for EXP."),
+            new(ToolId.Crafting, "Crafting", FontAwesomeIcon.Hammer,
+                "Recipes that earn more than their materials cost, with each material bought where it's cheapest."),
+            new(ToolId.Gathering, "Gathering", FontAwesomeIcon.Leaf,
+                "Mining and botany finds that fetch a good price on your world."),
+            new(ToolId.GatherMaps, "Map gathering", FontAwesomeIcon.MapMarkedAlt,
+                "The timeworn map worth the most for your one gathered map every 18 hours. Gather & Chill can go and get it."),
+            new(ToolId.Drops, "Monster drops", FontAwesomeIcon.Skull,
+                "Loot from monsters that players pay for, and where to hunt it."),
+            new(ToolId.Retainers, "Retainer ventures", FontAwesomeIcon.UserFriends,
+                "The venture each retainer should go on, weighed by how quickly the haul sells."),
+            new(ToolId.Leves, "Crafting leves", FontAwesomeIcon.ClipboardList,
+                "Crafting leves you can finish by buying the turn-in cheaply, for EXP and a little gil."),
         }),
         ("BUY & RESELL", new Info[]
         {
-            new(ToolId.NpcFlips, "Vendor buys", "Sold by a vendor for less than players pay."),
-            new(ToolId.Coffers, "Coffers", "Outfit and weapon coffers worth more opened than sealed."),
-            new(ToolId.Desynth, "Desynthesis", "Cheap things that can break down into something dear."),
-            new(ToolId.Doman, "Doman Enclave", "What to buy and donate for this week's allowance."),
-            new(ToolId.Maps, "Treasure maps", "Where each timeworn map is cheapest, on any world you can visit."),
-            new(ToolId.Stacks, "Stack splitting", "Big stacks of materials that sell for more each in small ones."),
+            new(ToolId.NpcFlips, "Vendor buys", FontAwesomeIcon.Store,
+                "NPC shop items that players resell for more than the shop asks."),
+            new(ToolId.Coffers, "Coffers", FontAwesomeIcon.BoxOpen,
+                "Gear coffers whose pieces, sold one at a time, beat selling the coffer itself."),
+            new(ToolId.Desynth, "Desynthesis", FontAwesomeIcon.Recycle,
+                "Items to buy and desynthesize, when what comes out could sell for more than they cost."),
+            new(ToolId.Doman, "Doman Enclave", FontAwesomeIcon.HandHoldingHeart,
+                "Market items the Enclave pays more for than you paid, for this week's donations."),
+            new(ToolId.Maps, "Treasure maps", FontAwesomeIcon.Map,
+                "The cheapest listing of each timeworn map, world by world."),
+            new(ToolId.Stacks, "Stack splitting", FontAwesomeIcon.Cut,
+                "Bulk stacks to buy and relist in small lots, which buyers pay more for each."),
         }),
         ("SPEND CURRENCY", new Info[]
         {
-            new(ToolId.Tomestones, "Tomestones", "What tomestones buy that turns into the most gil."),
-            new(ToolId.Gemstones, "Gemstones", "What bicolor gemstones buy that turns into the most gil."),
-            new(ToolId.Seals, "Company seals", "What Grand Company seals buy that turns into the most gil."),
-            new(ToolId.Scrips, "Scrips", "What crafters' and gatherers' scrips buy that turns into the most gil."),
-            new(ToolId.Currencies, "Other currencies", "Wolf Marks, hunt seals, MGP and Skybuilders' Scrips."),
+            new(ToolId.Tomestones, "Tomestones", FontAwesomeIcon.Monument,
+                "Which tomestone purchase resells for the most."),
+            new(ToolId.Gemstones, "Gemstones", FontAwesomeIcon.Gem,
+                "Which bicolor gemstone purchase resells for the most."),
+            new(ToolId.Seals, "Company seals", FontAwesomeIcon.Award,
+                "Which Grand Company seal purchase resells for the most."),
+            new(ToolId.Scrips, "Scrips", FontAwesomeIcon.Ticket,
+                "Which crafter or gatherer scrip purchase resells for the most."),
+            new(ToolId.Currencies, "Other currencies", FontAwesomeIcon.Coins,
+                "Wolf Marks, hunt seals, MGP and Skybuilders' Scrips, ranked by what their purchases resell for."),
         }),
     };
 
@@ -111,11 +129,11 @@ internal static class ProfitPage
             bool first = true;
             foreach (var t in tools)
             {
-                float w = Widgets.ButtonWidth(t.Name);
+                float w = Widgets.ButtonWidth(t.Name, icon: t.Icon);
                 if (first || x + w <= right) ImGui.SameLine();
                 else x = left + label;                                       // wraps under the first one
                 ImGui.SetCursorScreenPos(new Vector2(x, ImGui.GetCursorScreenPos().Y));
-                if (Widgets.Button($"{t.Name}##tool{t.Id}", t.Id == board.Tool ? ButtonKind.Primary : ButtonKind.Secondary))
+                if (Widgets.Button($"{t.Name}##tool{t.Id}", t.Id == board.Tool ? ButtonKind.Primary : ButtonKind.Secondary, icon: t.Icon))
                 {
                     board.Tool = t.Id;
                     ResetView();
@@ -145,8 +163,21 @@ internal static class ProfitPage
         var tool = info.Id;
         var s = board.Settings(tool);
         Widgets.BeginCard(width, Theme.Accent);
-        Widgets.Heading(info.Name, 1.1f, Theme.Text);
-        Widgets.Muted(info.About);
+        // The tool's emblem: its icon on a tinted tile, beside the name and what it's for.
+        {
+            float tile = Theme.Px(46);
+            var at = ImGui.GetCursorScreenPos();
+            var dl = ImGui.GetWindowDrawList();
+            dl.AddRectFilled(at, at + new Vector2(tile), Theme.U32(Theme.Alpha(Theme.Accent, 0.18f)), Theme.Px(10));
+            dl.AddRect(at, at + new Vector2(tile), Theme.U32(Theme.Alpha(Theme.Accent, 0.45f)), Theme.Px(10));
+            Fonts.Icon(dl, info.Icon, at + new Vector2(tile / 2), Theme.Accent, 1.45f);
+            ImGui.Dummy(new Vector2(tile));
+            ImGui.SameLine(0, Theme.Px(12));
+            ImGui.BeginGroup();
+            Widgets.Heading(info.Name, 1.1f, Theme.Text);
+            Widgets.Muted(info.About);
+            ImGui.EndGroup();
+        }
         var res = board.Result(tool);
         if (res is { } r && r.Result.Summary.Length > 0) Widgets.Faint(r.Result.Summary);
 
@@ -284,7 +315,7 @@ internal static class ProfitPage
         var mine = board.Retainers();
         Widgets.BeginCard(width, Theme.Good);
         Widgets.Colored("Best venture for each retainer", Theme.Text);
-        if (mine.Count == 0) Widgets.Muted("Open a summoning bell once so AetherMarket can see your retainers. Until then, pick a class below.");
+        if (mine.Count == 0) Widgets.Muted("Your retainers show up here after your first visit to a summoning bell. Meanwhile, choose a class below.");
         foreach (var r in mine)
         {
             ImGui.PushID(r.Id.ToString());

@@ -27,8 +27,8 @@ public static class SettingsTab
                      "Only once the saddlebag has been opened this session (the game doesn't load it before). Needs free bag slots.");
             f.Toggle("Keep items I crafted", c.KeepCrafted, v => c.KeepCrafted = v, "Category rules and vendor junk leave them alone. Items you put on the sell list yourself still go.");
             f.Toggle("Keep items in my gear sets", c.KeepGearsetItems, v => c.KeepGearsetItems = v);
-            f.Number("Keep gear worth at least (GC seals)", c.KeepGearSeals, v => c.KeepGearSeals = v, 0, 100_000, "0 = off. Gear you could turn in for this many seals or more stays.");
-        }, "What runs do with your bags. The Sell page shows the plan; Sell rules set it up.");
+            f.Number("Hold on to gear that turns in for at least (GC seals)", c.KeepGearSeals, v => c.KeepGearSeals = v, 0, 100_000, "0 = off. Gear you could turn in for this many seals or more stays.");
+        }, "How runs handle what's in your bags. The plan is on the Sell page; Sell rules shape it.");
 
         f.Section("Autopilot", FontAwesomeIcon.Robot, () =>
         {
@@ -37,14 +37,14 @@ public static class SettingsTab
             f.Choice("Every", c.AutopilotHours switch { 1 => 0, 4 => 2, _ => 1 }, v => c.AutopilotHours = v switch { 0 => 1, 2 => 4, _ => 2 }, ["1 hour", "2 hours", "4 hours"], sub: true);
             f.Number("Once I've stood still for (seconds)", c.AutopilotIdleSeconds, v => c.AutopilotIdleSeconds = v, 10, 3600, sub: true);
             f.Toggle("Also right after AutoRetainer finishes", c.AutopilotAfterAutoRetainer, v => c.AutopilotAfterAutoRetainer = v, "Needs AutoRetainer.", sub: true);
-            f.Toggle("Only retainers that need it", c.AutopilotOnlyNeeded, v => c.AutopilotOnlyNeeded = v,
+            f.Toggle("Skip retainers with nothing to do", c.AutopilotOnlyNeeded, v => c.AutopilotOnlyNeeded = v,
                      "Skips retainers with nothing undercut, nothing to list or return, and no venture back.", sub: true);
             f.Toggle("Stop if I move", c.AutopilotStopOnMove, v => c.AutopilotStopOnMove = v, "Moving away from the bell during an autopilot run stops it.", sub: true);
         });
 
         f.Section("Price", FontAwesomeIcon.Tag, () =>
         {
-            f.Number("Undercut by (gil)", c.UndercutAmount, v => c.UndercutAmount = v, 1, MaxGil, "How far below the lowest other seller to go.");
+            f.Number("Undercut by (gil)", c.UndercutAmount, v => c.UndercutAmount = v, 1, MaxGil, "The gap between your price and the cheapest other seller.");
             f.Toggle("Match quality", c.MatchQuality, v => c.MatchQuality = v, "HQ listings only compete with HQ sellers, NQ with NQ.");
             f.Toggle("Raise my price when I'm the cheapest", c.RaiseWhenCheapest, v => c.RaiseWhenCheapest = v,
                      "Go up to just under the next seller that counts (ignored and bait listings left out). E.g. you're at 601 and the next seller is at 985: yours goes to 984.");
@@ -180,14 +180,14 @@ public static class SettingsTab
                      "The nearest: a bell within 50 yalms, else your inn room, else a city (below). The inn room and teleports need Lifestream.");
             f.Select("City when no bell is near", Math.Clamp(c.BellCity, 1, Errands.HomeCities.Length - 1) - 1, v => c.BellCity = v + 1,
                      Errands.HomeCities.Skip(1).Select(h => h.Name).ToArray(), sub: true);
-            f.Custom("saved bell use the bell I'm standing at", () =>
+            f.Custom("saved bell save this bell", () =>
             {
                 Widgets.Colored(c.PickedBell is { } b ? $"Saved bell: {b.Place} ({b.World})" : "No bell saved.", Theme.TextMuted);
                 ImGui.SameLine();
-                if (Widgets.SmallButton("Use the bell I'm standing at"))
+                if (Widgets.SmallButton("Save this bell"))
                 {
                     var here = Errands.BellHere();
-                    if (here == null) Toasts.Show("Stand next to a summoning bell first");
+                    if (here == null) Toasts.Show("Be beside a summoning bell to save it");
                     else { c.PickedBell = here; c.BellChoice = BellChoice.Picked; return true; }
                 }
                 return false;

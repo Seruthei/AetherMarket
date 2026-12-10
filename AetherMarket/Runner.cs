@@ -380,7 +380,7 @@ public sealed partial class Runner : IDisposable
             // Started away from the bell: walk to the nearest one (teleporting to a city with one if needed).
             if (!AtBell && !InsideRetainer())
             {
-                Status = "Going to a summoning bell";
+                Status = "Heading to a summoning bell";
                 await Humanize(cfg.HumanMoveOffMin, cfg.HumanMoveOffMax, ct);
                 var why = await Errands.GoToBell(cfg, s => Status = s, ct);
                 if (why != null) { Status = $"Couldn't get to a summoning bell: {why}"; return; }
@@ -459,7 +459,7 @@ public sealed partial class Runner : IDisposable
                     bool wantHistory = DoHistory && r.Available;
                     if (OnlyNeeded && !sellHere && !wantVenture && !NeedsVisit(r))
                     {
-                        if (sec != null) Board.Skip(sec, "Nothing to do (Only retainers that need it)");
+                        if (sec != null) Board.Skip(sec, "Skipped: nothing to do here");
                         continue;
                     }
                     if (sec != null && !r.Available) Board.Skip(sec, "Unavailable");
@@ -653,12 +653,12 @@ public sealed partial class Runner : IDisposable
         if (!Services.ClientState.IsLoggedIn || Services.ObjectTable.LocalPlayer == null) return "Log in first.";
         var c = Services.Condition;
         if (c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty56] ||
-            c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty95]) return "Leave the duty first.";
+            c[Dalamud.Game.ClientState.Conditions.ConditionFlag.BoundByDuty95]) return "Finish the duty first.";
         if (c[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat]) return "Leave combat first.";
         if (c[Dalamud.Game.ClientState.Conditions.ConditionFlag.WatchingCutscene] || c[Dalamud.Game.ClientState.Conditions.ConditionFlag.OccupiedInCutSceneEvent])
-            return "Wait until the cutscene is over.";
-        if (c[Dalamud.Game.ClientState.Conditions.ConditionFlag.TradeOpen]) return "Finish or cancel the trade first.";
-        if (Errands.WorldName(false) != Errands.WorldName(true) && !AtBell) return "Go back to your home world first; retainers only sell there.";
+            return "Let the cutscene finish first.";
+        if (c[Dalamud.Game.ClientState.Conditions.ConditionFlag.TradeOpen]) return "Close the trade window first.";
+        if (Errands.WorldName(false) != Errands.WorldName(true) && !AtBell) return "Retainers only sell on your home world. Return there first.";
         return null;
     }
 

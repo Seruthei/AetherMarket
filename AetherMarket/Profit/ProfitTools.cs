@@ -144,10 +144,10 @@ public sealed class ProfitTools
     private static void Warn(ToolRow row, int min, double avg, double perDay)
     {
         if (min > 0 && avg > 0 && min >= avg * 4 && min - avg >= 20000)
-            row.Tags.Add(new("INFLATED", Tone.Warn, $"The cheapest listing ({Gil(min)}) is far above what it really sells for ({Gil(avg)}). The average is used."));
+            row.Tags.Add(new("PRICED HIGH", Tone.Warn, $"Listings start at {Gil(min)}, well over the {Gil(avg)} it actually goes for, so the sale average is used instead."));
         else if (min > 0 && avg > 0 && min * 4 <= avg)
-            row.Tags.Add(new("LOW LISTING", Tone.Warn, $"Someone has listed one at {Gil(min)}, far under the usual {Gil(avg)}. Once it's gone this is worth more."));
-        if (perDay is > 0 and < 1) row.Tags.Add(new("SLOW", Tone.Warn, "Sells less than one a day, so it could sit for a while."));
+            row.Tags.Add(new("LOW LISTING", Tone.Warn, $"One is up at {Gil(min)}, far below its usual {Gil(avg)}. Expect more once that one sells."));
+        if (perDay is > 0 and < 1) row.Tags.Add(new("SLOW", Tone.Warn, "Fewer than one sells a day: yours may wait a while."));
     }
 
     // ------------------------------------------------------------------ which prices are needed
@@ -271,8 +271,8 @@ public sealed class ProfitTools
     private static string WhereIs(Offer o, PlayerInfo me) => me.Shops.Length > 0 && o.Place != me.Shops[0] && o.Place != me.World ? $"{o.World} ({o.Place})" : o.World;
 
     private static string Where(PlayerInfo me) => me.Shops.Length == 0 ? me.World : string.Join(", ", me.Shops.Select(p => p.Replace('-', ' ')));
-    private static string TravelNote(PlayerInfo me, bool smallSavings = false) => $"Looks across {Where(me)}; another world is only used when it's at least 10% cheaper" +
-        (smallSavings ? "." : $" and saves {Gil(TripSaves)} gil{(me.Shops.Length > 1 ? $" ({Gil(FarTripSaves)} for another region)" : "")}.");
+    private static string TravelNote(PlayerInfo me, bool smallSavings = false) => $"Searches {Where(me)}; a purchase moves to another world only if it's 10% or more cheaper there" +
+        (smallSavings ? "." : $" and the trip saves at least {Gil(TripSaves)} gil{(me.Shops.Length > 1 ? $" ({Gil(FarTripSaves)} across regions)" : "")}.");
 
     private ToolResult Crafting(ToolSettings s, PlayerInfo me)
     {
@@ -307,12 +307,12 @@ public sealed class ProfitTools
             if (trips.Count > 0) row.Tags.Add(new(trips.Count == 1 ? "1 OTHER WORLD" : $"{trips.Count} OTHER WORLDS", Tone.Muted, $"Cheapest with materials from {string.Join(", ", trips)}. Click the row for what to buy where."));
             if (hq) row.Tags.Add(new("HQ", Tone.Good, "Priced as high quality. Turn off \"Sell as HQ\" to see normal quality."));
             Warn(row, hq ? q.MinHq : q.MinNq, hq ? q.AvgHq : q.AvgNq, day);
-            if (pct > 500 || (sale > 5_000_000 && day < 1)) row.Tags.Add(new("CHECK", Tone.Warn, "Too good to take on trust: check the sale history before buying materials."));
+            if (pct > 500 || (sale > 5_000_000 && day < 1)) row.Tags.Add(new("CHECK", Tone.Warn, "Unusually high: look at the sale history yourself before you buy anything for it."));
             row.Cells = new[] { Money(profit, Tone.Good), new Cell(pct, $"{pct:N0}%"), Money(cost), Money(sale, Tone.Normal), PerDay(day), new Cell(r.Level, r.Level.ToString()) };
             row.Details = parts;
             res.Rows.Add(row);
         }
-        res.Summary = $"Sold on {me.World}, after the 5% market tax. Materials from a vendor or the market. {TravelNote(me)} Returns over 2,000% are left out as not real.";
+        res.Summary = $"Profit if sold on {me.World}, net of the 5% tax. Each material comes from an NPC or the board, whichever is cheaper. {TravelNote(me)} Anything above a 2,000% return is hidden as a data error.";
         return res;
     }
 
@@ -329,7 +329,7 @@ public sealed class ProfitTools
             NeedsLevel(row, g.Level, g.Miner ? me.Miner : me.Botanist, g.Miner ? "miner" : "botanist");
             row.Spots = g.Spots;
         }
-        res.Summary = "What one sells for after the 5% market tax. The order favours things that also sell quickly.";
+        res.Summary = "Price per item, net of the 5% tax. Quick sellers rank higher.";
         return res;
     }
 
@@ -360,7 +360,7 @@ public sealed class ProfitTools
             var fastest = can.MaxBy(r => r.Cells[1].Sort)!;
             fastest.Tags.Insert(fastest == best ? 1 : 0, new("SELLS MOST", Tone.Good, "More of these sell a day on your world than of any other map you can gather."));
         }
-        res.Summary = $"What one map sells for on {me.World} after the 5% market tax. You can gather one map of any kind every 18 hours.";
+        res.Summary = $"Price of one map on {me.World}, net of the 5% tax. Every map type shares the same allowance: one every 18 hours.";
         return res;
     }
 
@@ -379,7 +379,7 @@ public sealed class ProfitTools
             NeedsLevel(row, low, me.Combat, "highest fighting job");
             row.Spots = places.Select(p => data.SpotOnMap($"{data.MonsterName(p.Monster)} (level {p.Level})", p.Map, p.X, p.Y)).OfType<Spot>().ToList();
         }
-        res.Summary = "What one sells for after the 5% market tax. Drop rates aren't known, so this can't say what an hour is worth.";
+        res.Summary = "Price per item, net of the 5% tax. Without known drop rates, this can't estimate gil per hour.";
         return res;
     }
 
@@ -479,8 +479,8 @@ public sealed class ProfitTools
         }
         foreach (var best in res.Rows.Where(x => x.Score > 0).OrderByDescending(x => x.Score).Take(5)) best.Best = true;
         bool known = r.Kind == RetainerKind.Combat ? r.ItemLevel > 0 : r.Perception > 0;
-        res.Summary = (known ? "" : "Amounts are the smallest the venture gives, since this retainer's gear isn't known yet. ") +
-                      "After the 5% market tax. The five best are in green, counting how fast each one sells.";
+        res.Summary = (known ? "" : "This retainer's gear isn't known yet, so the lowest amount each venture brings back is used. ") +
+                      "Net of the 5% tax. Green marks the top five, weighed by how fast they sell.";
         return res;
     }
 
@@ -506,7 +506,7 @@ public sealed class ProfitTools
             row.Cells = new[] { new Cell(per, per.ToString("N0"), Tone.Good), new Cell(l.Exp, l.Exp.ToString("N0"), Tone.Normal), new Cell(gil, Gil(gil), gil >= 0 ? Tone.Good : Tone.Muted), Money(cost), new Cell(l.Level, l.Level.ToString()) };
             res.Rows.Add(row);
         }
-        res.Summary = $"Buying the turn-in, any quality. {TravelNote(me)} High quality doubles the gil and EXP.";
+        res.Summary = $"The cost is buying the turn-in, either quality. {TravelNote(me)} An HQ turn-in pays double gil and EXP.";
         return res;
     }
 
@@ -540,7 +540,7 @@ public sealed class ProfitTools
             row.Spots = v.Spots;
             res.Rows.Add(row);
         }
-        res.Summary = "Buy from a vendor for gil, sell on your world. Profit is after the 5% market tax.";
+        res.Summary = "Bought from an NPC shop with gil, sold on your world. Profit is net of the 5% tax.";
         return res;
     }
 
@@ -592,7 +592,7 @@ public sealed class ProfitTools
             row.Details = details;
             res.Rows.Add(row);
         }
-        res.Summary = $"Open a coffer and sell its pieces one by one on {me.World}. After tax both ways. {TravelNote(me)}";
+        res.Summary = $"Each piece sold separately on {me.World}, with tax counted on buying the coffer and on selling the pieces. {TravelNote(me)}";
         return res;
     }
 
@@ -613,14 +613,14 @@ public sealed class ProfitTools
             var top = worth[0];
             if (top.Net <= cost || top.Net - cost < s.MinValue || top.Q.DayNq < s.MinPerDay) continue;
             double ratio = top.Net / (double)cost;
-            var row = Row(source, (top.Net - cost) * Math.Min(top.Q.DayNq, SpeedCap), $"Hope for {data.Name(top.Id)}");
+            var row = Row(source, (top.Net - cost) * Math.Min(top.Q.DayNq, SpeedCap), $"Best result: {data.Name(top.Id)}");
             BuyAt(row, buy);
             Warn(row, top.Q.MinNq, top.Q.AvgNq, top.Q.DayNq);
             row.Cells = new[] { Money(top.Net, Tone.Good), new Cell(ratio, $"{ratio:0.#}×"), Money(cost), PerDay(top.Q.DayNq) };
             row.Details = worth.Select(w => new Detail(w.Id, data.Name(w.Id), $"{Gil(w.Net)} · {Speed(w.Q.DayNq)}/day")).ToList();
             res.Rows.Add(row);
         }
-        res.Summary = "The best that could come out, not what usually does: the chances aren't known. Try one or two before buying a stack. " + TravelNote(me, true);
+        res.Summary = "Figures assume the most valuable result, and how often it comes out isn't published. Test a few before buying in bulk. " + TravelNote(me, true);
         return res;
     }
 
@@ -719,8 +719,8 @@ public sealed class ProfitTools
             row.Details.Add(new Detail(item, $"Stacks of {SmallStack} or fewer sold in the last {StackDays:0} days", $"{small.Count} ({small.Sum(x => x.Quantity)} units)"));
             res.Rows.Add(row);
         }
-        res.Summary = $"Bought and sold on {me.World}, no travelling. A stack of {BulkStack} or more is bought whole; the selling price is what stacks of {SmallStack} or fewer " +
-                      $"really sold for in the last {StackDays:0} days. Other people's small stacks at lower prices sell before yours.";
+        res.Summary = $"Everything happens on {me.World}, no travel. Stacks of {BulkStack} or more are bought in one go; the resale price comes from real sales of {SmallStack} or fewer " +
+                      $"over the last {StackDays:0} days. Cheaper small lots from other sellers will go before yours.";
         return res;
     }
 
@@ -760,7 +760,7 @@ public sealed class ProfitTools
                 });
             }
         }
-        res.Summary = $"The cheapest listing of each timeworn map on every world in {Where(me)}, before the 5% buyer's tax.";
+        res.Summary = $"Lowest price for every timeworn map on each world in {Where(me)}, not counting the buyer's 5% tax.";
         return res;
     }
 
@@ -846,6 +846,6 @@ public sealed class ProfitTools
     {
         res.Columns = new[] { "Gil for each", "Costs", "Sells for", "Sold/day" };
         foreach (var best in res.Rows.Where(r => r.Score > 0).OrderByDescending(r => r.Score).Take(3)) best.Best = true;
-        res.Summary = $"What each {currency} turns into after the 5% market tax. The three best are in green, counting whether they sell.";
+        res.Summary = $"Gil per {currency}, net of the 5% tax. Green marks the top three that actually sell.";
     }
 }

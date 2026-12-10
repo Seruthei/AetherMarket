@@ -49,7 +49,7 @@ public static class SellPlan
 
             SellAction Wait(string why) => new(SellKind.Wait, item, 0, 0, 0, 0, rule, cat, why);
 
-            if (cfg.NeverSell.Contains(item.ItemId)) { plan.Add(Wait("On your never-sell list")); continue; }
+            if (cfg.NeverSell.Contains(item.ItemId)) { plan.Add(Wait("You marked it never to sell")); continue; }
             // Stock protection guards against the broad rules; an item you put on the sell list yourself is meant to go.
             if (rule == null)
             {

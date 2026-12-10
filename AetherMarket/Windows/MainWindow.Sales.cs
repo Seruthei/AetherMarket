@@ -55,7 +55,7 @@ public sealed partial class MainWindow
             try { salesNote = $"Saved {Sales.ExportCsv(Services.PluginInterface.GetPluginConfigDirectory())}"; }
             catch (Exception ex) { salesNote = $"Couldn't save: {ex.Message}"; }
         }
-        Widgets.Tip("Writes every sale to a CSV file in the plugin's folder. No character or retainer names go in it.");
+        Widgets.Tip("Saves your sales as a CSV spreadsheet in the plugin's folder, without any character or retainer names.");
         if (salesNote.Length > 0) Widgets.Faint(salesNote);
 
         var from = DateTime.Today.AddDays(-(salesDays - 1));
@@ -139,7 +139,7 @@ public sealed partial class MainWindow
 
     private static void DrawRecentSales(DateTime from)
     {
-        Widgets.Faint("Right-click a sale to leave it out of the totals (not a sale) or count it after all.");
+        Widgets.Faint("Right-click a sale to drop it from the totals, or to count it again.");
         var rows = Sales.All.Where(r => r.At >= from).Take(300).ToList();
         if (rows.Count == 0) { Widgets.Muted("No sales in this time."); return; }
         if (!ImGui.BeginTable("##sarecent", 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0))) return;
@@ -164,7 +164,7 @@ public sealed partial class MainWindow
             else if (r.Uncertain && !r.Confirmed) { ImGui.SameLine(); Widgets.Pill("MAYBE", Theme.Amber); Widgets.Tip("The listing vanished while the item turned up in your bags or the retainer's: it may have been taken down. Right-click to count it."); }
             if (ImGui.BeginPopup("##sale"))
             {
-                if (r.Counts ? ImGui.Selectable("Not a sale: leave it out") : ImGui.Selectable("Count this sale")) Sales.SetDismissed(r, r.Counts);
+                if (r.Counts ? ImGui.Selectable("Don't count this one") : ImGui.Selectable("Count this sale")) Sales.SetDismissed(r, r.Counts);
                 ImGui.EndPopup();
             }
             ImGui.TableNextColumn();

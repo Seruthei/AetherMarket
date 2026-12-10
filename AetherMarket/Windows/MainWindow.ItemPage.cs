@@ -178,7 +178,7 @@ public sealed partial class MainWindow
             .GroupBy(f => f.Retainer)
             .ToDictionary(g => g.Key, g => g.Select(f => Runner.MatchKey(f.Name, f.IsHq)).ToHashSet());
 
-    private string RunTip => runner.Running ? "A run is already going." : "Away from a bell, it walks to the nearest one (or teleports to a city first).";
+    private string RunTip => runner.Running ? "There's a run in progress." : "Away from a bell, it walks to the nearest one (or teleports to a city first).";
 
     /// <summary>Re-checks only the flagged items on one retainer.</summary>
     private void RunFlaggedButton(string retainer, ButtonKind kind = ButtonKind.Secondary)

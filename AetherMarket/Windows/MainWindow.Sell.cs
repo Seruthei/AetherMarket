@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         if (cfg.SellList.Count == 0 && cfg.CategoryRules.Count == 0 && cfg.VendorList.Count == 0)
         {
             Widgets.BeginCard(width, Theme.Accent);
-            Widgets.CardTitle("Getting started", "Nothing is sold until you say what to sell.", FontAwesomeIcon.Lightbulb);
+            Widgets.CardTitle("Getting started", "Runs list nothing of yours until you choose what goes.", FontAwesomeIcon.Lightbulb);
             Widgets.Muted("1. Open the Bags tab and press Market board next to the items you want listed.");
             Widgets.Muted("2. On Sell rules, give them a floor, lot size or number to keep. Whole categories can be added there too.");
             Widgets.Muted("3. Come back here: the Plan tab shows what a run would do. Sell now does it.");
@@ -213,7 +213,7 @@ public sealed partial class MainWindow
     {
         Widgets.BeginCard(width);
         Widgets.Faint("Runs skip retainers you switch off here. Listings count is from the last bell visit.");
-        if (cfg.RetainerNames.Count == 0) Widgets.Muted("Open a summoning bell once so AetherMarket knows your retainers.");
+        if (cfg.RetainerNames.Count == 0) Widgets.Muted("AetherMarket learns your retainers the first time you open a summoning bell.");
         foreach (var (id, name) in cfg.RetainerNames.OrderBy(kv => cfg.Ventures.TryGetValue(kv.Key, out var v) ? v.Order : 99))
         {
             bool on = !cfg.RetainersOff.Contains(id);
