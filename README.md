@@ -31,7 +31,7 @@ Nothing, for runs at a summoning bell you've opened yourself. Optional:
 - Lifestream: teleports, the inn room, and world travel for GC seals
 - Gather & Chill: gathers timeworn maps for Make gil
 - AutoRetainer: Autopilot can start right after it's done
-- AetherDuty: pauses between duties so the GC seals queue can be bought
+- AetherDuty: pauses between duties so the GC seals queue can be bought, and can start a run between duties
 
 ## Install
 

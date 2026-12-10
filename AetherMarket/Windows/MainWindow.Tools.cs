@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         ("Lifestream", "Lifestream", false, "Teleports and world travel: the bell in your inn room or a city, GC seal purchases on other worlds."),
         ("AutoRetainer", "AutoRetainer", false, "Autopilot can run right after it finishes ventures, and waits while it's busy."),
         ("GatherChill", "Gather & Chill", false, "Gathers timeworn maps for Make gil."),
-        ("AetherDuty", "AetherDuty", false, "Pauses between duties while AetherMarket does a GC errand."),
+        ("AetherDuty", "AetherDuty", false, "Pauses between duties while AetherMarket does a GC errand, and can start a run between duties."),
     };
 
     private int MissingRequired() =>

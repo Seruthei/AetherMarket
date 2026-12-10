@@ -36,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Safety safety;
     private readonly Autopilot autopilot;
     private readonly IDtrBarEntry dtr;
+    private readonly Ipc ipc;
     private DateTime nextTick = DateTime.MinValue;
     private int lastUndercutCount = -1;
 
@@ -79,6 +80,7 @@ public sealed class Plugin : IDalamudPlugin
         safety = new Safety(cfg, runner, errands);
         autopilot = new Autopilot(cfg, runner);
         main.Autopilot = autopilot;
+        ipc = new Ipc(cfg, runner);
         UiTrace.Start(() => runner.Running || Errands.Active, () => runner.Running ? runner.Status : errands.Status);
         Sales.Init(cfg, store, runner.Board, pi.GetPluginConfigDirectory());
         Sales.Recorded += s => RunLog.Add("Sales", $"Sold {s.Name}{(s.Hq ? " (HQ)" : "")} ×{s.Quantity} on {s.Retainer} for {s.Net:N0} gil");
@@ -348,6 +350,7 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         Services.Framework.Update -= OnUpdate;
+        ipc.Dispose();
         universalis.Dispose();
         manualSell.Dispose();
         UiTrace.Stop();
