@@ -27,7 +27,7 @@ public sealed partial class Runner
     public List<SellAction> PlanNow(bool forRun = false)
     {
         var stock = Stock.Read(cfg);
-        PriceBook.Want(stock.Select(s => s.ItemId));
+        PriceBook.Want(stock.Where(s => s.Marketable).Select(s => s.ItemId));
         LastPlan = SellPlan.Make(cfg, stock, PriceBook.Get, SealsFor);
         if (forRun && cfg.SellFromSaddlebag)
             foreach (var a in LastPlan.Where(a => a.Kind == SellKind.List))
@@ -57,11 +57,15 @@ public sealed partial class Runner
     }
 
     /// <summary>List actions this retainer may take: its own preferred items, and items with no preference.</summary>
-    private IEnumerable<SellAction> ListFor(RetainerInfo r) =>
-        sellPlan.Where(a => a.Kind == SellKind.List && lotsLeft.GetValueOrDefault((a.Item.ItemId, a.Item.Hq)) > 0 &&
-                            (a.Preferred == 0 || a.Preferred == r.Id || cfg.RetainersOff.Contains(a.Preferred) ||
-                             !GameUi.GetRetainers().Any(x => x.Id == a.Preferred && x.Available)))
-                .OrderByDescending(a => a.Preferred == r.Id);
+    private IEnumerable<SellAction> ListFor(RetainerInfo r)
+    {
+        var all = GameUi.GetRetainers();
+        // A preferred retainer that's switched off, away or full doesn't hold its items back: any retainer takes them.
+        bool CanTake(ulong id) => !cfg.RetainersOff.Contains(id) && all.Any(x => x.Id == id && x.Available && x.MarketCount < RetainerSlots);
+        return sellPlan.Where(a => a.Kind == SellKind.List && lotsLeft.GetValueOrDefault((a.Item.ItemId, a.Item.Hq)) > 0 &&
+                                   (a.Preferred == 0 || a.Preferred == r.Id || !CanTake(a.Preferred)))
+                       .OrderByDescending(a => a.Preferred == r.Id);
+    }
 
     /// <summary>At a retainer with its sell list open: returns, vendoring, then new lots.</summary>
     private async Task SellAt(RetainerInfo r, RetainerSection sec, HashSet<ulong> mine, CancellationToken ct, string prefix)
@@ -83,7 +87,9 @@ public sealed partial class Runner
                 if (stack is not { Quantity: > 0 } at) { lotsLeft[k] = 0; break; }
                 Status = $"{prefix}{r.Name} · listing {a.Item.Name}";
                 var (price, _, note) = await PutUp(r, at, a.Item.ItemId, a.Item.Hq, a.Item.Name, a.Lot,
-                                                   offers => SellPlan.PriceNew(cfg, a, offers?.Min(o => (int?)o.Price), PriceBook.Get(a.Item.ItemId)?.For(a.Item.Hq)), ct);
+                                                   offers => offers == null
+                                                       ? (null, "the market board didn't answer")
+                                                       : SellPlan.PriceNew(cfg, a, SellPlan.LowestForNew(cfg, offers.Select(o => o.Price)), PriceBook.Get(a.Item.ItemId)?.For(a.Item.Hq)), ct);
                 if (price == null)
                 {
                     lotsLeft[k] = 0;
@@ -137,6 +143,8 @@ public sealed partial class Runner
             {
                 ct.ThrowIfCancellationRequested();
                 if (vendored >= cfg.VendorCapPerRun) return;
+                // Selling to the NPC can't be undone: the slot must still hold what the plan saw there.
+                if (!Stock.Holds(s, a.Item.ItemId, a.Item.Hq)) continue;
                 Status = $"{prefix}{r.Name} · vendoring {a.Item.Name}";
                 int before = GameUi.PlayerGil();
                 if (!GameUi.OpenSellMenuForItem(s.Container, s.Slot) || !await WaitFor(() => GameUi.IsReady("ContextMenu"), ct)) continue;

@@ -86,7 +86,7 @@ internal static class GcSealsPage
         if (Widgets.Toggle("##gcicons", ref icons)) { cfg.ShowItemIcons = icons; cfg.Save(); }
         ImGui.SameLine();
         Widgets.Colored("Item icons", Theme.TextMuted);
-        Widgets.Tip("The game's icon in front of each item, on every page. Same switch as Settings → Universalis.");
+        Widgets.Tip("The game's icon in front of each item, on every page. Same switch as Settings → Window.");
 
         if (cfg.GcDryRun)
             Widgets.Colored("Dry run is on (Settings → Errands): purchases go to the board but don't buy.", Theme.Amber);

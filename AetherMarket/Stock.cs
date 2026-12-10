@@ -141,4 +141,13 @@ public static unsafe class Stock
     }
 
     public static bool IsSaddlebag(InventoryType t) => Saddlebag.Contains(t);
+
+    /// <summary>That slot still holds this item, in this quality.</summary>
+    public static bool Holds(StackAt at, uint itemId, bool hq)
+    {
+        var inv = InventoryManager.Instance();
+        var c = inv == null ? null : inv->GetInventoryContainer(at.Container);
+        var s = c == null ? null : c->GetInventorySlot(at.Slot);
+        return s != null && s->ItemId == itemId && s->Quantity > 0 && s->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality) == hq;
+    }
 }

@@ -99,12 +99,33 @@ public static class SellPlan
         return plan;
     }
 
+    /// <summary>
+    /// The lowest listing a new lot goes under. With guards on, bait (a cheapest listing far under the next one) is
+    /// left out, the same way repricing leaves it out.
+    /// </summary>
+    public static int? LowestForNew(Configuration cfg, IEnumerable<int> prices)
+    {
+        var p = prices.Where(x => x > 0).OrderBy(x => x).ToList();
+        if (cfg.GuardsEnabled && cfg.BaitPercent > 0)
+            while (p.Count >= 2 && p[0] < p[1] * (1 - cfg.BaitPercent / 100.0)) p.RemoveAt(0);
+        return p.Count > 0 ? p[0] : null;
+    }
+
     /// <summary>A new lot's price: your fixed price, else just under the lowest listing, kept within floor and ceiling.</summary>
     public static (int? Price, string Basis) PriceNew(Configuration cfg, SellAction a, int? lowest, int? estimate)
     {
         if (a.Fixed > 0) return (a.Fixed, "your fixed price");
         int? p; string basis;
-        if (lowest is int lo) { p = Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount)); basis = $"lowest is {lo:N0}"; }
+        if (lowest is int lo)
+        {
+            p = Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount));
+            basis = $"lowest is {lo:N0}";
+            // No floor of your own: the guards' floor stands in, so one silly listing can't drag a new lot down with it.
+            // A category rule can set its own share of the usual price; otherwise it's the guards' floor.
+            int pct = a.Category is { FloorPercent: > 0 } cat ? cat.FloorPercent : cfg.GuardsEnabled ? cfg.FloorPercent : 0;
+            if (pct > 0 && a.Floor == 0 && estimate is int usual && p < Math.Ceiling(usual * pct / 100.0))
+                return (null, $"{basis}, under {pct}% of the {usual:N0} it usually sells for; kept");
+        }
         else if (a.Ceiling > 0) { p = a.Ceiling; basis = "nobody else sells it: your ceiling"; }
         else if (estimate is int e) { p = e; basis = "nobody else sells it: recent sales"; }
         else return (null, "nobody else sells it and there are no recent sales to go by");
@@ -136,7 +157,9 @@ public static class SellPlan
                 : d with { Verdict = Verdict.Undercut, NewPrice = r.Floor, Reason = $"Market is under your floor; down to the floor of {r.Floor:N0}" };
         }
         if (r.Ceiling > 0 && (target ?? d.CurrentPrice) > r.Ceiling)
-            return d with { Verdict = Verdict.Undercut, NewPrice = r.Ceiling, Reason = $"{d.Reason}; held at your ceiling of {r.Ceiling:N0}" };
+            return d.CurrentPrice == r.Ceiling
+                ? d with { Verdict = Verdict.AlreadyCheapest, NewPrice = null, Reason = $"Staying at your ceiling of {r.Ceiling:N0}" }
+                : d with { Verdict = Verdict.Undercut, NewPrice = r.Ceiling, Reason = $"{d.Reason}; held at your ceiling of {r.Ceiling:N0}" };
         return d;
     }
 

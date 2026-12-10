@@ -20,7 +20,8 @@ gathering, venturing or buying on your world, and the **GC seals** page finds ch
   listings to have up. Category rules for everything else, and junk goes to the NPC.
 - **Item icons everywhere**, so you can see at a glance what's going on.
 - **Prices from your world.** Universalis fills in between runs, and you choose which data centers it looks at.
-- **Low spending limits.** Anything that buys by itself starts at a 10,000 gil limit, so it can't burn through your gil.
+- **Low spending limits.** Anything that buys by itself starts at 10,000 gil per purchase and 50,000 per trip, so it can't burn
+  through your gil.
 
 ## What you need
 
@@ -48,8 +49,10 @@ its Auto-Retry Compare Prices while AetherMarket runs.
 
 ## What it does
 
-- **Sell:** what a run would list, take back and sell to the NPC, with what each item is worth. Sell now, Undercut now, or only
-  the retainers that need it.
+- **Sell:** what a run would list, take back and sell to the NPC, with what each item is worth and about what it would be
+  listed at. Sell now, Undercut now, or only the retainers that need it.
+- **New listings are guarded too:** bait listings are left out, and a lot stays in your bags when it would go far under what
+  the item usually sells for.
 - **Sell rules:** per item a floor, ceiling or fixed price, lot size, how many to keep, how many listings up, NQ or HQ, and a
   preferred retainer. Category rules, a never-sell list, and import or export as text.
 - **Undercutting:** reads the live listings and recent sales and goes just under the cheapest other seller. With **Raise when
@@ -67,6 +70,15 @@ its Auto-Retry Compare Prices while AetherMarket runs.
 - **Autopilot:** starts a run by itself every 1, 2 or 4 hours once you've stood still, or right after AutoRetainer finishes.
 - **Safety:** stops and warns you when a Game Master is nearby or talks to you, holds runs while you type, and can add random
   pauses.
+- **When you're away:** can post to a Discord webhook of your own when something sells, when a run needs you, or when a Game
+  Master shows up.
+
+## Something went wrong?
+
+Open **Report a problem** in the sidebar, or type `/am report`. Say what happened and press **Copy report**, then paste it
+wherever you want to send it. Two more buttons also open #market-discussion on the Aether Plugins Discord or a new GitHub post.
+The report leaves out your characters' and retainers' names, your home world, your Windows user name and what you typed into
+settings. The page shows everything that's copied before you send it.
 
 ## Commands
 
@@ -81,6 +93,7 @@ its Auto-Retry Compare Prices while AetherMarket runs.
 | `/am history` | Only reads each retainer's sale history |
 | `/am autopilot` | Turns Autopilot on or off |
 | `/am pause` | Pauses or resumes a run |
+| `/am report` | Reports a problem |
 | `/am stop` | Stops right away |
 
 ## Universalis

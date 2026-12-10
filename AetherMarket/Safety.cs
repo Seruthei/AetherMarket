@@ -74,6 +74,7 @@ public sealed class Safety : IDisposable
         if (g.Toast) Services.Toasts.ShowError($"AetherMarket: {what}");
         if (g.Chat) Services.Chat.PrintError($"[AetherMarket] {what}. Anything running was stopped.");
         if (g.Beep) Beep();
+        if (cfg.NotifyGm) Notify.Urgent(cfg, $"{what}.{(g.StopRun ? " Anything running was stopped." : "")}");
         foreach (var line in g.Commands.Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith('/')))
         {
             try { Services.Commands.ProcessCommand(line); } catch { }

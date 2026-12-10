@@ -82,6 +82,19 @@ public sealed class Plugin : IDalamudPlugin
         UiTrace.Start(() => runner.Running || Errands.Active, () => runner.Running ? runner.Status : errands.Status);
         Sales.Init(cfg, store, runner.Board, pi.GetPluginConfigDirectory());
         Sales.Recorded += s => RunLog.Add("Sales", $"Sold {s.Name}{(s.Hq ? " (HQ)" : "")} ×{s.Quantity} on {s.Retainer} for {s.Net:N0} gil");
+        Sales.Recorded += s =>
+        {
+            if (cfg.NotifySales) Notify.Send(cfg, $"Sold {s.Name}{(s.Hq ? " (HQ)" : "")} ×{s.Quantity} on {s.Retainer} for {s.Net:N0} gil");
+        };
+        runner.Ended += clean =>
+        {
+            if (!cfg.NotifyRuns) return;
+            var status = runner.Status;
+            if (status.StartsWith("Error") || status.StartsWith("Couldn't")) Notify.Urgent(cfg, $"The run broke off. {status}");
+            else if (clean && cfg.Flags.Count > 0)
+                Notify.Send(cfg, $"{status}\n{cfg.Flags.Count} item{(cfg.Flags.Count == 1 ? " is" : "s are")} flagged and waiting for you on the Flags page.");
+        };
+        Privacy.Cfg = cfg;
         Services.ClientState.Login += OnLogin;
         windows.AddWindow(main);
         windows.AddWindow(bellPanel);
@@ -92,7 +105,7 @@ public sealed class Plugin : IDalamudPlugin
             HelpMessage = "Open AetherMarket (also /am). 'run' starts at the bell, 'sell' runs and lists from your sell list, " +
                           "'ventures' does only ventures, 'history' only reads each retainer's sale history, 'read' only reads what's listed, " +
                           "'undercuts' shows undercut items, 'stop' stops, 'pause' pauses, 'autopilot' turns autopilot on or off, " +
-                          "'look' prints what a run would sell, 'mbstatus' prints what's going on.",
+                          "'look' prints what a run would sell, 'report' reports a problem,'mbstatus' prints what's going on.",
         };
         Services.Commands.AddHandler(Cmd, help);
         Services.Commands.AddHandler(CmdShort, new CommandInfo(OnCommand) { ShowInHelp = false });
@@ -208,6 +221,12 @@ public sealed class Plugin : IDalamudPlugin
         errands.Tick();
         Sales.Tick();
         PriceBook.Tick();
+        Notify.Tick(cfg);
+        if (Services.ObjectTable.LocalPlayer is { } me)
+        {
+            Privacy.Character = me.Name.TextValue;
+            Privacy.HomeWorld = Errands.WorldName(true);
+        }
         RememberVentures();
         profit.Tick();
         RunLog.Watch("Run", runner.Status);
@@ -308,6 +327,9 @@ public sealed class Plugin : IDalamudPlugin
             case "undercuts":
             case "undercut":
                 main.OpenUndercuts();
+                break;
+            case "report":
+                main.OpenReport();
                 break;
             case "stop":
                 runner.Stop();

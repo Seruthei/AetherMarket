@@ -63,12 +63,15 @@ public static class PriceBook
             var text = await UniversalisApi.Text($"{UniversalisApi.Base}{Uri.EscapeDataString(world)}/{UniversalisApi.Ids(ids)}?listings=10&entries=20", ct);
             if (text == null) return;
             using var doc = JsonDocument.Parse(text);
-            if (!doc.RootElement.TryGetProperty("items", out var items)) return;
-            foreach (var p in items.EnumerateObject())
-            {
-                if (!uint.TryParse(p.Name, out var id)) continue;
-                known[id] = Read(p.Value);
-            }
+            if (doc.RootElement.TryGetProperty("items", out var items))
+                foreach (var p in items.EnumerateObject())
+                {
+                    if (!uint.TryParse(p.Name, out var id)) continue;
+                    known[id] = Read(p.Value);
+                }
+            // Items Universalis doesn't know (not sold on the board) get an empty answer, so they aren't asked for again
+            // every few seconds while the Sell page is open.
+            foreach (var id in ids) known.TryAdd(id, new Worth(null, null, null, null, 0, DateTime.Now));
         }
         catch (Exception ex) { Services.Log.Debug($"PriceBook: {ex.Message}"); }
     }

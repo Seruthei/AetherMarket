@@ -14,7 +14,7 @@ public sealed class Autopilot
     private readonly Runner runner;
     private Vector3 lastPos;
     private DateTime stillSince = DateTime.Now, nextLook = DateTime.MinValue;
-    private bool arWasBusy, mine;
+    private bool arWasBusy, arDone, mine;
     private Vector3? bellPos;
 
     public string Status { get; private set; } = "Off";
@@ -42,9 +42,11 @@ public sealed class Autopilot
         nextLook = DateTime.Now.AddSeconds(1);
 
         bool arBusy = AutoRetainerBusy();
-        bool arJustDone = arWasBusy && !arBusy;
+        // Remembered until a run starts: you may not have stood still long enough the moment AutoRetainer finished.
+        if (arWasBusy && !arBusy) arDone = true;
         arWasBusy = arBusy;
 
+        if (!cfg.AutopilotOn || !cfg.AutopilotAfterAutoRetainer) arDone = false;
         if (!cfg.AutopilotOn) { Status = "Off"; return; }
         if (runner.Running || Errands.Active) { Status = "Waiting: something else is running"; return; }
         if (arBusy) { Status = "Waiting: AutoRetainer is busy"; return; }
@@ -57,18 +59,27 @@ public sealed class Autopilot
             return;
         }
 
-        bool due = DateTime.Now >= NextDue || (cfg.AutopilotAfterAutoRetainer && arJustDone);
+        bool due = DateTime.Now >= NextDue || (cfg.AutopilotAfterAutoRetainer && arDone);
         if (!due) { Status = $"Next run at {NextDue:HH:mm}"; return; }
+        if (cfg.HoldWhileTyping && Safety.Typing()) { Status = "Due: waiting until you've finished typing"; return; }
         var still = (DateTime.Now - stillSince).TotalSeconds;
         if (still < cfg.AutopilotIdleSeconds) { Status = $"Due: waiting until you've stood still {cfg.AutopilotIdleSeconds} s"; return; }
 
+        runner.Start(onlyNeeded: cfg.AutopilotOnlyNeeded, ventures: cfg.VenturesDuringRuns);
+        if (!runner.Running)
+        {
+            // Refused (another world, a trade open...): try again in a few minutes instead of waiting out the whole interval.
+            Status = $"Couldn't start: {runner.Status} Trying again in 5 minutes";
+            nextLook = DateTime.Now.AddMinutes(5);
+            return;
+        }
+        arDone = false;
         cfg.LastAutopilot = DateTime.Now;
         cfg.Save();
         Status = "Started a run";
-        Services.Chat.Print("[AetherMarket] Autopilot: starting a run. Move to stop it.");
+        Services.Chat.Print($"[AetherMarket] Autopilot: starting a run.{(cfg.AutopilotStopOnMove ? " Move to stop it." : "")}");
         mine = true;
         bellPos = null;
-        runner.Start(onlyNeeded: cfg.AutopilotOnlyNeeded, ventures: cfg.VenturesDuringRuns);
     }
 
     /// <summary>Once the bell is open, moving away from it stops the run.</summary>

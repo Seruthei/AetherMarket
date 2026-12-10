@@ -11,7 +11,7 @@ namespace AetherMarket.Windows;
 
 public sealed partial class MainWindow : AppWindow
 {
-    private enum Page { Sell, MakeGil, Listings, Undercuts, Flags, History, Sales, GcSeals, SlowSellers, SellRules, Rules, Plugins, Console, Settings }
+    private enum Page { Sell, MakeGil, Listings, Undercuts, Flags, History, Sales, GcSeals, SlowSellers, SellRules, Rules, Plugins, Console, Settings, Report }
 
     /// <summary>The item whose market listings are open on the item page.</summary>
     private sealed record ItemRef(string Key, uint ItemId, bool IsHq, string Name, string Retainer, int MyPrice, int Quantity);
@@ -400,6 +400,7 @@ public sealed partial class MainWindow : AppWindow
         Entry(Page.Settings, "Settings", FontAwesomeIcon.Cog);
 
         NavSection("Help & support");
+        Entry(Page.Report, "Report a problem", FontAwesomeIcon.Bug);
         NavLink("Discord", "https://discord.gg/UsTnrZvrsK", FontAwesomeIcon.Comments);
         NavLink("Buy Me a Coffee", "https://buymeacoffee.com/seruthei", FontAwesomeIcon.Coffee);
         NavLink("Patreon", "https://www.patreon.com/seruthei", FontAwesomeIcon.Heart);
@@ -456,6 +457,7 @@ public sealed partial class MainWindow : AppWindow
             case Page.Rules: DrawRules(width); break;
             case Page.Plugins: DrawPlugins(width); break;
             case Page.Console: DrawConsole(width); break;
+            case Page.Report: DrawReport(width); break;
             case Page.Settings: SettingsTab.Draw(cfg, Store, width, Universalis); break;
         }
     }

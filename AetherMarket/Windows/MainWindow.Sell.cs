@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         {
             stockAt = DateTime.Now;
             stockShown = Stock.Read(cfg);
-            PriceBook.Want(stockShown.Select(s => s.ItemId));
+            PriceBook.Want(stockShown.Where(s => s.Marketable).Select(s => s.ItemId));
             runner.PlanNow();
         }
         var plan = runner.LastPlan;
@@ -48,8 +48,24 @@ public sealed partial class MainWindow
         Widgets.StatTile("BAGS WORTH (UNIVERSALIS)", worth > 0 ? $"{worth:N0}" : "…", Theme.Accent, tile);
         ImGui.Dummy(new Vector2(0, 4));
 
+        // Nothing set up yet: say how to start.
+        if (cfg.SellList.Count == 0 && cfg.CategoryRules.Count == 0 && cfg.VendorList.Count == 0)
+        {
+            Widgets.BeginCard(width, Theme.Accent);
+            Widgets.CardTitle("Getting started", "Nothing is sold until you say what to sell.", FontAwesomeIcon.Lightbulb);
+            Widgets.Muted("1. Open the Bags tab and press Market board next to the items you want listed.");
+            Widgets.Muted("2. On Sell rules, give them a floor, lot size or number to keep. Whole categories can be added there too.");
+            Widgets.Muted("3. Come back here: the Plan tab shows what a run would do. Sell now does it.");
+            if (Widgets.Button("Show my bags", ButtonKind.Primary, small: true)) sellTab = SellTab.Bags;
+            ImGui.SameLine();
+            if (Widgets.Button("Open Sell rules", small: true)) page = Page.SellRules;
+            Widgets.EndCard();
+            ImGui.Dummy(new Vector2(0, 4));
+        }
+
+        int returns = cfg.Listings.Sum(kv => kv.Value.Count(l => SellPlan.DueForReturn(cfg, kv.Key, l)));
         Widgets.BeginCard(width);
-        if (Widgets.Button("Sell now", ButtonKind.Primary, icon: FontAwesomeIcon.Play, enabled: !runner.Running && lists + vend > 0))
+        if (Widgets.Button("Sell now", ButtonKind.Primary, icon: FontAwesomeIcon.Play, enabled: !runner.Running && lists + vend + returns > 0))
             runner.Start(ventures: cfg.VenturesDuringRuns, sell: true);
         Widgets.Tip("A full run: reprice everything, then list and vendor what the plan below says. Walks to a bell first if needed.");
         ImGui.SameLine();
@@ -65,6 +81,7 @@ public sealed partial class MainWindow
             ImGui.SameLine();
         }
         ImGui.NewLine();
+        if (returns > 0) Widgets.Colored($"{returns} listing{(returns == 1 ? " comes" : "s come")} back to your bags next run: the market sat under {(returns == 1 ? "its" : "their")} floor for {cfg.ReturnAfterDays} days.", Theme.TextMuted, wrap: true);
         if (!cfg.SellOnRuns) Widgets.Colored("Selling on runs is off (Settings → Selling): runs only reprice.", Theme.Amber, wrap: true);
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
@@ -103,6 +120,15 @@ public sealed partial class MainWindow
                 ImGui.TableNextColumn();
                 var color = a.Kind switch { SellKind.List => Theme.Good, SellKind.Vendor => Theme.Teal, _ => Theme.Amber };
                 Widgets.Colored(a.Why, color, wrap: true);
+                if (a.Kind == SellKind.List)
+                {
+                    // A guess from Universalis; the run reads the market board itself before it lists.
+                    var w = PriceBook.Get(a.Item.ItemId);
+                    var (est, basis) = a.Fixed > 0 || w != null ? SellPlan.PriceNew(cfg, a, w?.Lowest(a.Item.Hq), w?.For(a.Item.Hq)) : (null, "");
+                    if (est is int each) Widgets.Faint($"About {each:N0} each ({(long)each * a.Quantity:N0} in all)");
+                    else if (basis.Length > 0) Widgets.Colored($"May stay in your bags: {basis}", Theme.Amber, wrap: true);
+                    if (basis.Length > 0 && ImGui.IsItemHovered()) Widgets.Tooltip($"Going by Universalis: {basis}.\nThe run checks the market board itself before it lists.");
+                }
                 if (a.Rule != null && (a.Floor > 0 || a.Ceiling > 0 || a.Fixed > 0))
                     Widgets.Faint(a.Fixed > 0 ? $"Fixed {a.Fixed:N0}" : $"Floor {a.Floor:N0} · ceiling {(a.Ceiling > 0 ? a.Ceiling.ToString("N0") : "none")}");
                 ImGui.TableNextColumn();

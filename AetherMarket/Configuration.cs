@@ -244,6 +244,8 @@ public partial class Configuration : IPluginConfiguration
     public bool GcDryRun { get; set; } = false;
     /// <summary>Never spend more than this on one GC purchase (price × quantity + tax).</summary>
     public int TripMaxSpend { get; set; } = 10_000;
+    /// <summary>Most gil one trip through the GC seals queue spends in all (0 = no limit).</summary>
+    public int TripBudget { get; set; } = 50_000;
     /// <summary>Still buy if the listing went up by at most this % (0 = only at the queued price or cheaper).</summary>
     public int TripTolerancePct { get; set; } = 0;
     /// <summary>After buying on another world, travel home again.</summary>

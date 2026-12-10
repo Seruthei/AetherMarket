@@ -51,6 +51,8 @@ public class CategoryRule
     public bool Active { get; set; } = true;
     /// <summary>Only items Universalis says sell for at least this much.</summary>
     public int MinReference { get; set; } = 1000;
+    /// <summary>New lots stay in your bags when they'd go under this % of the usual price (0 = the guards' floor setting).</summary>
+    public int FloorPercent { get; set; }
     public int LotSize { get; set; }
     public int Keep { get; set; }
     public int ListingsUp { get; set; } = 1;
@@ -144,6 +146,16 @@ public partial class Configuration
     /// <summary>Chat commands after a run that finished on its own, one per line.</summary>
     public string PostRunCommands { get; set; } = "";
     public GmAlert Gm { get; set; } = new();
+
+    // ---- Discord alerts ----
+    /// <summary>A Discord webhook link of your own. A secret: anyone who has it can post there.</summary>
+    public string NotifyWebhook { get; set; } = "";
+    /// <summary>Your Discord user ID, to be pinged when something needs you. Empty = no ping.</summary>
+    public string NotifyUser { get; set; } = "";
+    public bool NotifySales { get; set; } = true;
+    /// <summary>A run that broke off, or finished with flagged items waiting.</summary>
+    public bool NotifyRuns { get; set; } = true;
+    public bool NotifyGm { get; set; } = true;
 
     // ---- Humanizer ----
     public bool HumanizerOn { get; set; } = false;

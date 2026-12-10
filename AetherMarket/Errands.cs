@@ -194,11 +194,15 @@ public sealed class Errands : IDisposable
 
     // ------------------------------------------------------------------ the GC queue
 
+    /// <summary>Gil spent since this trip through the queue began.</summary>
+    private long tripSpent;
+
     /// <summary>This purchase, then whatever else is queued (nearest first), then home again.</summary>
     private async Task BuyQueue(Purchase first, CancellationToken ct)
     {
         var home = WorldName(true);
         int count = 0;
+        tripSpent = 0;
         Purchase? p = first;
         while (p != null && !ct.IsCancellationRequested)
         {
@@ -250,12 +254,15 @@ public sealed class Errands : IDisposable
                 throw new TripSkip($"{p.ItemName} isn't on {p.World} at {p.Price:N0} or less any more");
             var (listingId, unit, qty, total, _) = pick.Value;
             if (total > cfg.TripMaxSpend) throw new TripSkip($"{total:N0} gil is over your limit per purchase");
+            if (cfg.TripBudget > 0 && tripSpent + total > cfg.TripBudget)
+                throw new TripSkip($"{total:N0} gil would go over your {cfg.TripBudget:N0} gil limit per trip ({tripSpent:N0} spent so far)");
             if (total > Gil()) throw new TripSkip($"Not enough gil for {total:N0}");
 
             if (cfg.GcDryRun)
                 return ("dry_run", $"Dry run: would buy {qty} × {p.ItemName} at {unit:N0} ({total:N0} with tax) on {p.World}", null);
             Gc?.Report(p.Id, "buying", $"Buying {qty} × {unit:N0}", null);
             int paid = await Buy(p, listingId, ct);
+            tripSpent += paid;
             var note = $"Bought {qty} × {p.ItemName} at {unit:N0} on {p.World} for {paid:N0}" +
                        $" · {(long)(Gc?.SealsFor(p.ItemId) ?? 0) * qty:N0} seals at Expert Delivery";
             Say(note);

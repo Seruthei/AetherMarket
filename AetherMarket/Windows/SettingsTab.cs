@@ -9,12 +9,38 @@ public static class SettingsTab
 {
     private const int MaxGil = 999_999_999;
     private static readonly SettingsForm Form = new();
+    private static string notifyNote = "";
 
     public static void Draw(Configuration c, Store store, float width, UniversalisWatcher? uni = null)
     {
         var f = Form;
         Widgets.PageTitle("Settings");
         f.Begin(width);
+
+        f.Section("Selling", FontAwesomeIcon.Store, () =>
+        {
+            f.Toggle("Runs list and vendor what my sell rules pick", c.SellOnRuns, v => c.SellOnRuns = v,
+                     "After repricing a retainer, new lots go up from your bags (Sell rules), stale ones come back and junk goes to the NPC. Off: runs only reprice.");
+            f.Toggle("Also sell from the armoury chest", c.SellFromArmoury, v => c.SellFromArmoury = v);
+            f.Toggle("Also sell crystals", c.SellCrystals, v => c.SellCrystals = v);
+            f.Toggle("Move sell-list items from the saddlebag first", c.SellFromSaddlebag, v => c.SellFromSaddlebag = v,
+                     "Only once the saddlebag has been opened this session (the game doesn't load it before). Needs free bag slots.");
+            f.Toggle("Keep items I crafted", c.KeepCrafted, v => c.KeepCrafted = v, "Category rules and vendor junk leave them alone. Items you put on the sell list yourself still go.");
+            f.Toggle("Keep items in my gear sets", c.KeepGearsetItems, v => c.KeepGearsetItems = v);
+            f.Number("Keep gear worth at least (GC seals)", c.KeepGearSeals, v => c.KeepGearSeals = v, 0, 100_000, "0 = off. Gear you could turn in for this many seals or more stays.");
+        }, "What runs do with your bags. The Sell page shows the plan; Sell rules set it up.");
+
+        f.Section("Autopilot", FontAwesomeIcon.Robot, () =>
+        {
+            f.Toggle("Autopilot on", c.AutopilotOn, v => c.AutopilotOn = v,
+                     "Starts a run by itself (walking to a bell first). Never in combat, duties, cutscenes or while crafting or gathering. /am autopilot turns it on or off.");
+            f.Choice("Every", c.AutopilotHours switch { 1 => 0, 4 => 2, _ => 1 }, v => c.AutopilotHours = v switch { 0 => 1, 2 => 4, _ => 2 }, ["1 hour", "2 hours", "4 hours"], sub: true);
+            f.Number("Once I've stood still for (seconds)", c.AutopilotIdleSeconds, v => c.AutopilotIdleSeconds = v, 10, 3600, sub: true);
+            f.Toggle("Also right after AutoRetainer finishes", c.AutopilotAfterAutoRetainer, v => c.AutopilotAfterAutoRetainer = v, "Needs AutoRetainer.", sub: true);
+            f.Toggle("Only retainers that need it", c.AutopilotOnlyNeeded, v => c.AutopilotOnlyNeeded = v,
+                     "Skips retainers with nothing undercut, nothing to list or return, and no venture back.", sub: true);
+            f.Toggle("Stop if I move", c.AutopilotStopOnMove, v => c.AutopilotStopOnMove = v, "Moving away from the bell during an autopilot run stops it.", sub: true);
+        });
 
         f.Section("Price", FontAwesomeIcon.Tag, () =>
         {
@@ -117,6 +143,7 @@ public static class SettingsTab
             f.Toggle("Open AetherMarket when the summoning bell opens", c.OpenOnBell, v => c.OpenOnBell = v,
                      "Only the first time per visit, not every time you come back to the retainer list.");
             f.Toggle("Close AetherMarket when I leave the summoning bell", c.CloseOnBellLeave, v => c.CloseOnBellLeave = v, "Never closes it during a run.");
+            f.Toggle("Show item icons", c.ShowItemIcons, v => c.ShowItemIcons = v, "The game's icon in front of item names, on every page.");
             f.Toggle("Show sold / pulled listings", c.ShowSoldRows, v => c.ShowSoldRows = v,
                      "Listings that were gone when a retainer was checked. The retainer's summary counts them either way.");
         });
@@ -145,31 +172,6 @@ public static class SettingsTab
             }
         }, "For pricing by hand at the bell, instead of Marketbuddy. None of this runs during an AetherMarket run. Turn Marketbuddy's matching options off so they don't both act.");
 
-        f.Section("Selling", FontAwesomeIcon.Store, () =>
-        {
-            f.Toggle("Runs list and vendor what my sell rules pick", c.SellOnRuns, v => c.SellOnRuns = v,
-                     "After repricing a retainer, new lots go up from your bags (Sell rules), stale ones come back and junk goes to the NPC. Off: runs only reprice.");
-            f.Toggle("Also sell from the armoury chest", c.SellFromArmoury, v => c.SellFromArmoury = v);
-            f.Toggle("Also sell crystals", c.SellCrystals, v => c.SellCrystals = v);
-            f.Toggle("Move sell-list items from the saddlebag first", c.SellFromSaddlebag, v => c.SellFromSaddlebag = v,
-                     "Only once the saddlebag has been opened this session (the game doesn't load it before). Needs free bag slots.");
-            f.Toggle("Keep items I crafted", c.KeepCrafted, v => c.KeepCrafted = v, "Category rules and vendor junk leave them alone. Items you put on the sell list yourself still go.");
-            f.Toggle("Keep items in my gear sets", c.KeepGearsetItems, v => c.KeepGearsetItems = v);
-            f.Number("Keep gear worth at least (GC seals)", c.KeepGearSeals, v => c.KeepGearSeals = v, 0, 100_000, "0 = off. Gear you could turn in for this many seals or more stays.");
-        }, "What runs do with your bags. The Sell page shows the plan; Sell rules set it up.");
-
-        f.Section("Autopilot", FontAwesomeIcon.Robot, () =>
-        {
-            f.Toggle("Autopilot on", c.AutopilotOn, v => c.AutopilotOn = v,
-                     "Starts a run by itself (walking to a bell first). Never in combat, duties, cutscenes or while crafting or gathering. /am autopilot turns it on or off.");
-            f.Choice("Every", c.AutopilotHours switch { 1 => 0, 4 => 2, _ => 1 }, v => c.AutopilotHours = v switch { 0 => 1, 2 => 4, _ => 2 }, ["1 hour", "2 hours", "4 hours"], sub: true);
-            f.Number("Once I've stood still for (seconds)", c.AutopilotIdleSeconds, v => c.AutopilotIdleSeconds = v, 10, 3600, sub: true);
-            f.Toggle("Also right after AutoRetainer finishes", c.AutopilotAfterAutoRetainer, v => c.AutopilotAfterAutoRetainer = v, "Needs AutoRetainer.", sub: true);
-            f.Toggle("Only retainers that need it", c.AutopilotOnlyNeeded, v => c.AutopilotOnlyNeeded = v,
-                     "Skips retainers with nothing undercut, nothing to list or return, and no venture back.", sub: true);
-            f.Toggle("Stop if I move", c.AutopilotStopOnMove, v => c.AutopilotStopOnMove = v, "Moving away from the bell during an autopilot run stops it.", sub: true);
-        });
-
         f.Section("General", FontAwesomeIcon.SlidersH, () =>
         {
             f.Toggle("Open AetherMarket when I log in", c.OpenOnLogin, v => c.OpenOnLogin = v);
@@ -196,7 +198,6 @@ public static class SettingsTab
 
         f.Section("Universalis", FontAwesomeIcon.Globe, () =>
         {
-            f.Toggle("Show item icons", c.ShowItemIcons, v => c.ShowItemIcons = v);
             f.Toggle("Europe and Oceania", c.FarRegions, v => c.FarRegions = v,
                      "Off: Make gil and GC seal deals leave those regions out (unless you live there).");
             f.Custom("data centers", () => DataCenterToggles(c));
@@ -215,6 +216,25 @@ public static class SettingsTab
             f.Toggle("Close the game", c.Gm.KillGame, v => c.Gm.KillGame = v, "Closes the game at once, without logging out.", sub: true);
         });
 
+        f.Section("Discord alerts", FontAwesomeIcon.Comments, () =>
+        {
+            f.Text("Discord webhook", c.NotifyWebhook, v => c.NotifyWebhook = v.Trim(),
+                   "Posts there when something happens. In your own Discord server: a channel's settings, Integrations, Webhooks. Keep the link to yourself.",
+                   "https://discord.com/api/webhooks/...");
+            if (c.NotifyWebhook.Length > 0 && !Notify.Valid(c.NotifyWebhook)) f.Note("That isn't a Discord webhook link.", Theme.Red);
+            if (!Notify.Valid(c.NotifyWebhook)) return;
+            f.Toggle("When something sells", c.NotifySales, v => c.NotifySales = v, "Sales from the same few seconds go out as one post.", sub: true);
+            f.Toggle("When a run needs me", c.NotifyRuns, v => c.NotifyRuns = v, "A run that broke off, or one that finished with flagged items waiting.", sub: true);
+            f.Toggle("When a Game Master is nearby or talks to me", c.NotifyGm, v => c.NotifyGm = v, "Needs the GM alert under Safety.", sub: true);
+            f.Text("Ping me", c.NotifyUser, v => c.NotifyUser = v.Trim(),
+                   "Your Discord user ID, so your phone notifies you for runs that need you and Game Masters. Sales never ping. Leave it empty for no ping.", "A long number", sub: true);
+            if (c.NotifyUser.Length > 0 && !Notify.ValidUser(c.NotifyUser))
+                f.Note("A user ID is only digits. Turn on Developer Mode in Discord, then right-click yourself and copy it.", Theme.Amber);
+            f.Button("Try it", "Send a test", () => _ = Notify.Post(c, "This is a test from AetherMarket.", ping: true)
+                                                            .ContinueWith(t => notifyNote = t.Result ?? "Sent. Look in your Discord channel"), sub: true);
+            if (notifyNote.Length > 0) f.Note(notifyNote, notifyNote.StartsWith("Sent") ? Theme.Good : Theme.Amber);
+        }, "Your own Discord channel, for when you're not looking at the game. Retainer and item names are in the posts.", open: false);
+
         f.Section("Humanizer", FontAwesomeIcon.UserClock, () =>
         {
             f.Toggle("Random pauses", c.HumanizerOn, v => c.HumanizerOn = v, "Adds a random wait to every click, and before walking to a bell.");
@@ -232,6 +252,8 @@ public static class SettingsTab
                      "Off: the queue waits until you've stopped AetherDuty.");
             f.Toggle("Dry run GC purchases (don't actually buy)", c.GcDryRun, v => c.GcDryRun = v);
             f.Number("Most gil per purchase", c.TripMaxSpend, v => c.TripMaxSpend = v, 1, MaxGil, "Price × quantity + tax. Purchases over this are skipped.", 1_000);
+            f.Number("Most gil per trip", c.TripBudget, v => c.TripBudget = v, 0, MaxGil,
+                     "All purchases of one trip through the queue together. What's left in the queue is skipped once it's reached. 0 = no limit.", 5_000);
             f.Number("Allow a price rise of (%)", c.TripTolerancePct, v => c.TripTolerancePct = v, 0, 50);
             f.Select("Start world travel from", Math.Clamp(c.TripGateway, 0, Errands.Gateways.Length - 1), v => c.TripGateway = v, Errands.Gateways.Select(g => g.Name).ToArray());
             f.Toggle("Go back to my home world afterwards", c.TripReturnHome, v => c.TripReturnHome = v);

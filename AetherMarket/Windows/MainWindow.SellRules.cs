@@ -129,8 +129,11 @@ public sealed partial class MainWindow
             ImGui.AlignTextToFramePadding();
             Widgets.Colored(c.Name, c.Active ? Theme.Text : Theme.TextFaint);
             ImGui.SameLine(Theme.Px(240));
-            int min = c.MinReference, lot = c.LotSize, keep = c.Keep, up = c.ListingsUp;
+            int min = c.MinReference, lot = c.LotSize, keep = c.Keep, up = c.ListingsUp, floor = c.FloorPercent;
             if (Widgets.NumberField("worth at least", ref min, 0, 999_999_999, Theme.Px(90))) { c.MinReference = min; cfg.Save(); }
+            ImGui.SameLine();
+            if (Widgets.NumberField("floor %", ref floor, 0, 100, Theme.Px(50))) { c.FloorPercent = floor; cfg.Save(); }
+            Widgets.Tip($"A new lot stays in your bags when it would go under this % of what the item usually sells for. 0 = the guards' setting ({(cfg.GuardsEnabled ? $"{cfg.FloorPercent}%" : "off")}).");
             ImGui.SameLine();
             if (Widgets.NumberField("lot", ref lot, 0, 9999, Theme.Px(50))) { c.LotSize = lot; cfg.Save(); }
             ImGui.SameLine();
@@ -195,10 +198,15 @@ public sealed partial class MainWindow
             try
             {
                 var e = JsonSerializer.Deserialize<RulesExport>(ImGui.GetClipboardText() ?? "") ?? throw new Exception("empty");
-                cfg.SellList = e.SellList;
-                cfg.CategoryRules = e.Categories;
-                cfg.NeverSell = e.NeverSell.ToHashSet();
-                cfg.VendorList = e.Vendor.ToHashSet();
+                // Other JSON parses too (as nothing at all), and would wipe your lists.
+                if ((e.SellList?.Count ?? 0) + (e.Categories?.Count ?? 0) + (e.NeverSell?.Count ?? 0) + (e.Vendor?.Count ?? 0) == 0)
+                    throw new Exception("no rules in it");
+                cfg.SellList = (e.SellList ?? new()).Where(r => r != null && r.ItemId != 0).ToList();
+                cfg.CategoryRules = (e.Categories ?? new()).Where(c => c != null && c.Category != 0).ToList();
+                cfg.NeverSell = (e.NeverSell ?? new()).ToHashSet();
+                cfg.VendorList = (e.Vendor ?? new()).ToHashSet();
+                e.SellList = cfg.SellList;
+                e.Categories = cfg.CategoryRules;
                 cfg.Save();
                 rulesNote = $"Imported {e.SellList.Count} item rule(s) and {e.Categories.Count} categor{(e.Categories.Count == 1 ? "y" : "ies")}.";
             }
