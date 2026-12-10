@@ -143,11 +143,12 @@ public static class SettingsTab
             f.Toggle("Open AetherMarket when the summoning bell opens", c.OpenOnBell, v => c.OpenOnBell = v,
                      "Only the first time per visit, not every time you come back to the retainer list.");
             f.Toggle("Close AetherMarket when I leave the summoning bell", c.CloseOnBellLeave, v => c.CloseOnBellLeave = v, "Never closes it during a run.");
-            f.Toggle("Show item icons", c.ShowItemIcons, v => c.ShowItemIcons = v, "The game's icon in front of item names, on every page.");
+            f.Toggle("Show item icons", c.ShowItemIcons, v => { c.ShowItemIcons = v; GameIcon.Enabled = v; }, "The game's icon in front of item names, on every page.");
             f.Toggle("Show sold / pulled listings", c.ShowSoldRows, v => c.ShowSoldRows = v,
                      "Listings that were gone when a retainer was checked. The retainer's summary counts them either way.");
         });
 
+        f.Appearance();
         f.Section("Manual selling", FontAwesomeIcon.HandPointer, () =>
         {
             f.Toggle("Open Compare Prices when I adjust a price", c.AutoComparePrices, v => c.AutoComparePrices = v,

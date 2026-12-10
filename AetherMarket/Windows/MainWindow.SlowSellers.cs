@@ -13,7 +13,6 @@ public sealed partial class MainWindow
 
     private SlowView slowView = SlowView.DeadStock;
     private int deadMinDays = 3;
-    private int slowShown = 60;
 
     private void DrawSlowSellers(float width)
     {
@@ -25,7 +24,7 @@ public sealed partial class MainWindow
             (SlowView.PriceWars, "Price wars", "Items that get undercut again every time they're repriced."),
         })
         {
-            if (Widgets.Button($"{label}##sv{v}", slowView == v ? ButtonKind.Primary : ButtonKind.Secondary)) { slowView = v; slowShown = 60; }
+            if (Widgets.Button($"{label}##sv{v}", slowView == v ? ButtonKind.Primary : ButtonKind.Secondary)) slowView = v;
             Widgets.Tip(tip);
             ImGui.SameLine();
         }
@@ -49,41 +48,77 @@ public sealed partial class MainWindow
         Widgets.Faint("How long comes from when a bell visit first saw the listing, or the run history for older ones.");
 
         if (rows.Count == 0) Widgets.Muted("Nothing has been up that long.");
-        else if (ImGui.BeginTable("##svdead", 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings, new Vector2(Widgets.CardInnerWidth, 0)))
-        {
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.4f);
-            ImGui.TableSetupColumn("Listed", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 1.5f);
-            ImGui.TableSetupColumn("What to do", ImGuiTableColumnFlags.WidthStretch, 4f);
-            ImGui.TableSetupColumn("##see", ImGuiTableColumnFlags.WidthFixed, Widgets.ButtonWidth("Listings", true));
-            int i = 0;
-            foreach (var r in rows.Take(slowShown))
-            {
-                var l = r.Listing;
-                ImGui.PushID(i++);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                Widgets.Colored(l.Name, Theme.Text);
-                if (l.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-                Widgets.Colored($"{r.Retainer} · ×{l.Quantity}", Theme.TextFaint);
-                ImGui.TableNextColumn();
-                Widgets.Colored(Span(r.Days), r.Days >= deadMinDays * 3 ? Theme.Red : Theme.Amber);
-                ImGui.TableNextColumn();
-                Widgets.Colored($"{l.Price:N0}", Theme.Text);
-                Widgets.Colored(l.Lowest is int lo && lo > 0 ? $"lowest {lo:N0}" : "no other seen", Theme.TextFaint);
-                ImGui.TableNextColumn();
-                Widgets.Colored(r.Advice, Theme.TextMuted, wrap: true);
-                ImGui.TableNextColumn();
-                if (Widgets.SmallButton("Listings"))
-                    item = new ItemRef(Configuration.Key(l.ItemId, l.IsHq), l.ItemId, l.IsHq, l.Name, r.Retainer, l.Price, l.Quantity);
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
-        if (rows.Count > slowShown && Widgets.Button($"Show more ({rows.Count - slowShown:N0} left)##dsmore")) slowShown += 60;
+        else (deadTable ??= DeadTable()).Draw(rows);
         Widgets.EndCard();
     }
 
+    private DataTable<DeadRow>? deadTable;
+    private DataTable<WarRow>? warTable;
+
+    private DataTable<DeadRow> DeadTable() => new()
+    {
+        Columns =
+        {
+            new("Item", r =>
+            {
+                var l = r.Listing;
+                GameIcon.Item(l.ItemId, l.IsHq);
+                Widgets.Colored(l.Name, Theme.Text);
+                if (l.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
+                Widgets.Colored($"{r.Retainer} · ×{l.Quantity}", Theme.TextFaint);
+            }) { Weight = 2.4f, SortBy = r => r.Listing.Name },
+            new("Listed", r => Span(r.Days), r => r.Days >= deadMinDays * 3 ? Theme.Red : Theme.Amber) { Weight = 0.7f, SortBy = r => r.Days },
+            new("Price", r =>
+            {
+                var l = r.Listing;
+                Widgets.Colored($"{l.Price:N0}", Theme.Text);
+                Widgets.Colored(l.Lowest is int lo && lo > 0 ? $"lowest {lo:N0}" : "no other seen", Theme.TextFaint);
+            }) { Weight = 1.5f, SortBy = r => r.Listing.Price },
+            new("What to do", r => Widgets.Colored(r.Advice, Theme.TextMuted, wrap: true)) { Weight = 4f },
+            new("", r =>
+            {
+                var l = r.Listing;
+                if (Widgets.SmallButton("Listings"))
+                    item = new ItemRef(Configuration.Key(l.ItemId, l.IsHq), l.ItemId, l.IsHq, l.Name, r.Retainer, l.Price, l.Quantity);
+            }) { Fixed = 70 },
+        },
+    };
+
+    private DataTable<WarRow> WarTable() => new()
+    {
+        Columns =
+        {
+            new("Item", r =>
+            {
+                GameIcon.Item(r.ItemId, r.Hq);
+                Widgets.Colored(r.Name, Theme.Text);
+                if (r.Hq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
+                Widgets.Colored(r.Retainer, Theme.TextFaint);
+            }) { Weight = 2.6f, SortBy = r => r.Name },
+            new("Repriced", r => $"{r.Repriced} of the last {r.Looks} looks", _ => Theme.Red) { Weight = 1.2f, SortBy = r => r.Repriced },
+            new("Price", r =>
+            {
+                Widgets.Colored($"{r.FirstPrice:N0} → {r.LastPrice:N0}", Theme.TextMuted);
+                Widgets.Colored(r.DropPct >= 0.05 ? $"down {r.DropPct:0.#}%" : "hardly moved", r.DropPct >= 10 ? Theme.Red : Theme.TextFaint);
+            }) { Weight = 1.8f, SortBy = r => r.DropPct },
+            new("", r =>
+            {
+                int hours = Math.Max(1, cfg.PriceWarHours);
+                bool ignored = cfg.Rules.TryGetValue(Configuration.Key(r.ItemId, r.Hq), out var rule) && rule.Kind == ItemRuleKind.Ignore;
+                if (ignored && rule!.PriceWar)
+                {
+                    Widgets.Colored("Paused", Theme.Accent);
+                    Widgets.Colored($"Checked {InTime((rule.NextCheck ?? DateTime.Now) - DateTime.Now)}", Theme.TextFaint);
+                }
+                else if (ignored) Widgets.Colored("Ignored", Theme.TextFaint);
+                else
+                {
+                    if (Widgets.SmallButton($"Pause {hours} h")) { cfg.PausePriceWar(r.ItemId, r.Hq, r.Name, DateTime.Now); cfg.Save(); }
+                    Widgets.Tip($"Runs leave its price alone and check it once every {hours} hours. Lifts by itself when it sells.");
+                }
+            }) { Fixed = 140 },
+        },
+    };
     // ------------------------------------------------------------------ price wars
 
     private Dictionary<string, WarRow> wars = new();
@@ -141,44 +176,7 @@ public sealed partial class MainWindow
                       $"Following them down only lowers the price for both of you. Pausing an item leaves its price alone and checks it once every {hours} hours " +
                       "instead of every run. The pause lifts by itself when the item sells (or take it off on Ignores & approvals).");
         if (rows.Count == 0) Widgets.Muted("None right now. It takes at least four runs that looked at an item to tell.");
-        else if (ImGui.BeginTable("##svwars", 4, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings, new Vector2(Widgets.CardInnerWidth, 0)))
-        {
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.6f);
-            ImGui.TableSetupColumn("Repriced", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 1.8f);
-            ImGui.TableSetupColumn("##act", ImGuiTableColumnFlags.WidthFixed, Widgets.ButtonWidth("Checked in 23h 59m", true));
-            int i = 0;
-            foreach (var r in rows)
-            {
-                ImGui.PushID(i++);
-                var key = Configuration.Key(r.ItemId, r.Hq);
-                bool ignored = cfg.Rules.TryGetValue(key, out var rule) && rule.Kind == ItemRuleKind.Ignore;
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                Widgets.Colored(r.Name, Theme.Text);
-                if (r.Hq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-                Widgets.Colored(r.Retainer, Theme.TextFaint);
-                ImGui.TableNextColumn();
-                Widgets.Colored($"{r.Repriced} of the last {r.Looks} looks", Theme.Red);
-                ImGui.TableNextColumn();
-                Widgets.Colored($"{r.FirstPrice:N0} → {r.LastPrice:N0}", Theme.TextMuted);
-                Widgets.Colored(r.DropPct >= 0.05 ? $"down {r.DropPct:0.#}%" : "hardly moved", r.DropPct >= 10 ? Theme.Red : Theme.TextFaint);
-                ImGui.TableNextColumn();
-                if (ignored && rule!.PriceWar)
-                {
-                    Widgets.Colored("Paused", Theme.Accent);
-                    Widgets.Colored($"Checked {InTime((rule.NextCheck ?? DateTime.Now) - DateTime.Now)}", Theme.TextFaint);
-                }
-                else if (ignored) Widgets.Colored("Ignored", Theme.TextFaint);
-                else
-                {
-                    if (Widgets.SmallButton($"Pause {hours} h")) { cfg.PausePriceWar(r.ItemId, r.Hq, r.Name, DateTime.Now); cfg.Save(); }
-                    Widgets.Tip($"Runs leave its price alone and check it once every {hours} hours. Lifts by itself when it sells.");
-                }
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
+        else (warTable ??= WarTable()).Draw(rows);
         Widgets.EndCard();
     }
 }

@@ -63,134 +63,72 @@ public sealed partial class MainWindow
             if (Widgets.Button($"Re-check {name}##rcr", ButtonKind.Secondary, 150, enabled: !runner.Running))
                 runner.Start(targets: undercuts.Targets(g.Key));
 
-            // The table is drawn in segments: an opened row ends the segment, its listings are drawn
-            // full width underneath, and the next segment picks up with identical columns.
-            int seg = 0;
-            bool open = BeginUndercutTable(seg++, header: true);
-            int i = 0;
-            foreach (var u in g)
-            {
-                if (!open) break;
-                var expKey = $"{u.RetainerId}|{u.Key}";
-                bool expanded = expandedUndercuts.Contains(expKey);
-                ImGui.PushID(i++);
-                {
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-
-                    // Whole row is clickable (buttons on the right still work): opens/closes the listings.
-                    var start = ImGui.GetCursorPos();
-                    if (ImGui.Selectable("##ucrow", expanded,
-                                         ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap,
-                                         new Vector2(0, ImGui.GetTextLineHeight())))
-                    {
-                        if (!expandedUndercuts.Remove(expKey)) expandedUndercuts.Add(expKey);
-                        expanded = !expanded;
-                    }
-                    if (ImGui.IsItemHovered()) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    ImGui.SetCursorPos(start);
-
-                    {
-                        // Open/closed arrow, drawn (the game font may not have the arrow characters).
-                        var ap = ImGui.GetCursorScreenPos();
-                        float lh = ImGui.GetTextLineHeight();
-                        var ac = ap + new Vector2(5, lh * 0.5f);
-                        uint col = Theme.U32(Theme.TextMuted);
-                        if (expanded) ImGui.GetWindowDrawList().AddTriangleFilled(ac + new Vector2(-4, -2), ac + new Vector2(4, -2), ac + new Vector2(0, 3), col);
-                        else ImGui.GetWindowDrawList().AddTriangleFilled(ac + new Vector2(-2, -4), ac + new Vector2(3, 0), ac + new Vector2(-2, 4), col);
-                        ImGui.Dummy(new Vector2(10, lh));
-                    }
-                    ImGui.SameLine();
-                    AetherMarket.UI.ItemIcon.Draw(u.ItemId, u.IsHq);
-                    Widgets.Colored(u.Name, Theme.Text);
-                    ImGui.SameLine(); Widgets.Colored($"×{u.Quantity}", Theme.TextMuted);
-                    if (u.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-                    WarPill(u.Key);
-                    if (u.WouldFlag)
-                    {
-                        ImGui.SameLine(); Widgets.Pill("FLAGGED", Theme.Amber);
-                        Widgets.Tip($"A guard would stop this drop, so it's on the Flags page to approve:\n{u.Decision!.Reason}");
-                    }
-
-                    ImGui.TableNextColumn(); Widgets.Colored($"{u.MyPrice:N0}", Theme.TextMuted);
-
-                    ImGui.TableNextColumn();
-                    Widgets.Colored($"{u.Lowest:N0}", Theme.Red);
-                    double pct = 100.0 * u.Gap / Math.Max(1, u.MyPrice);
-                    ImGui.SameLine(); Widgets.Colored(pct < 0.1 ? $"-{u.Gap:N0}" : $"-{pct:0.#}%", Theme.TextFaint);
-
-                    ImGui.TableNextColumn();
-                    Widgets.Colored(SellerName(u.By), Theme.Text);
-                    if (u.Cheaper.Count > 1) { ImGui.SameLine(); Widgets.Colored($"+{u.Cheaper.Count - 1}", Theme.TextFaint); }
-                    if (ImGui.IsItemHovered() && u.Cheaper.Count > 1)
-                        Widgets.Tooltip(string.Join("\n", u.Cheaper.Take(10).Select(o => $"{o.Price:N0}  {SellerName(o)}")));
-
-                    ImGui.TableNextColumn(); Widgets.Colored(Board.Ago(u.SeenAt), Theme.TextFaint);
-
-                    ImGui.TableNextColumn();
-                    if (Widgets.SmallButton("Ignore")) undercuts.Ignore(u);
-                    Widgets.Tip(u.Cheaper.Count == 1
-                        ? $"Stop warning about {u.By.Price:N0} from {SellerName(u.By)}. If they change price, or someone else undercuts, it warns again."
-                        : $"Stop warning about these {u.Cheaper.Count} cheaper listings. If any of them change price, or someone new undercuts, it warns again.");
-                    ImGui.SameLine();
-                    if (Widgets.SmallButton("Mute", ButtonKind.Ghost)) undercuts.Mute(u.Key);
-                    Widgets.Tip("Never warn about this item (unmute at the bottom of this page). Runs still reprice it normally.");
-                    ImGui.SameLine();
-                    if (Widgets.SmallButton("Full page", ButtonKind.Ghost))
-                        item = new ItemRef(u.Key, u.ItemId, u.IsHq, u.Name, u.Retainer, u.MyPrice, u.Quantity);
-                    Widgets.Tip("Open the item's full listings page.");
-                }
-
-                // Pop the row's ID before ending the table: the table's own ID sits under it, and ending the
-                // table first left the listings' buttons with the same IDs as the rows' buttons (dead clicks).
-                ImGui.PopID();
-                if (expanded)
-                {
-                    ImGui.EndTable();
-                    ImGui.PushID($"listings|{expKey}");
-                    DrawUndercutListings(u);
-                    ImGui.PopID();
-                    open = BeginUndercutTable(seg++, header: false);
-                }
-            }
-            if (open) ImGui.EndTable();
+            // One table for every retainer (so they sort alike); each retainer's card is its own place on screen.
+            (undercutTable ??= UndercutTable()).Draw(g.ToList());
             Widgets.EndCard();
             ImGui.PopID();
         }
         DrawMuted(width);
     }
 
-    /// <summary>One segment of a retainer's undercut table; every segment gets the same columns.</summary>
-    private static bool BeginUndercutTable(int seg, bool header)
+    private DataTable<Undercut>? undercutTable;
+
+    private DataTable<Undercut> UndercutTable() => new()
     {
-        if (!ImGui.BeginTable($"##uc{seg}", 6, ImGuiTableFlags.SizingStretchProp, new Vector2(Widgets.CardInnerWidth, 0)))
-            return false;
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.4f);
-        ImGui.TableSetupColumn("Yours", ImGuiTableColumnFlags.WidthStretch, 0.9f);
-        ImGui.TableSetupColumn("Lowest", ImGuiTableColumnFlags.WidthStretch, 1.5f);
-        ImGui.TableSetupColumn("By", ImGuiTableColumnFlags.WidthStretch, 1.3f);
-        ImGui.TableSetupColumn("Seen", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 215);
-        if (header)
+        Key = u => $"{u.RetainerId}|{u.Key}",
+        // Clicking a row opens the listings under it, so an outlier can be told at a glance.
+        Detail = DrawUndercutListings,
+        Columns =
         {
-            ImGui.TableNextRow();
-            foreach (var h in new[] { "ITEM", "YOURS", "LOWEST", "SELLER", "SEEN", "" })
+            new("Item", u =>
             {
-                ImGui.TableNextColumn();
-                Widgets.Colored(h, Theme.TextFaint);
-            }
-        }
-        return true;
-    }
+                GameIcon.Item(u.ItemId, u.IsHq);
+                Widgets.Colored(u.Name, Theme.Text);
+                ImGui.SameLine(); Widgets.Colored($"×{u.Quantity}", Theme.TextMuted);
+                if (u.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
+                WarPill(u.Key);
+                if (u.WouldFlag)
+                {
+                    ImGui.SameLine(); Widgets.Pill("FLAGGED", Theme.Amber);
+                    Widgets.Tip($"A guard would stop this drop, so it's on the Flags page to approve:\n{u.Decision!.Reason}");
+                }
+            }) { Weight = 2.4f, SortBy = u => u.Name },
+            new("Yours", u => $"{u.MyPrice:N0}", _ => Theme.TextMuted) { Weight = 0.9f, Right = true, SortBy = u => u.MyPrice },
+            new("Lowest", u =>
+            {
+                Widgets.Colored($"{u.Lowest:N0}", Theme.Red);
+                double pct = 100.0 * u.Gap / Math.Max(1, u.MyPrice);
+                ImGui.SameLine(); Widgets.Colored(pct < 0.1 ? $"-{u.Gap:N0}" : $"-{pct:0.#}%", Theme.TextFaint);
+            }) { Weight = 1.5f, SortBy = u => u.Lowest, Tip = "The cheapest listing that counts against yours, and how far under you it is." },
+            new("Seller", u =>
+            {
+                Widgets.Colored(SellerName(u.By), Theme.Text);
+                if (u.Cheaper.Count > 1) { ImGui.SameLine(); Widgets.Colored($"+{u.Cheaper.Count - 1}", Theme.TextFaint); }
+                if (ImGui.IsItemHovered() && u.Cheaper.Count > 1)
+                    Widgets.Tooltip(string.Join("\n", u.Cheaper.Take(10).Select(o => $"{o.Price:N0}  {SellerName(o)}")));
+            }) { Weight = 1.3f, SortBy = u => SellerName(u.By) },
+            new("Seen", u => Board.Ago(u.SeenAt), _ => Theme.TextFaint) { Weight = 0.7f, SortBy = u => u.SeenAt },
+            new("", u =>
+            {
+                if (Widgets.SmallButton("Ignore")) undercuts.Ignore(u);
+                Widgets.Tip(u.Cheaper.Count == 1
+                    ? $"Stop warning about {u.By.Price:N0} from {SellerName(u.By)}. If they change price, or someone else undercuts, it warns again."
+                    : $"Stop warning about these {u.Cheaper.Count} cheaper listings. If any of them change price, or someone new undercuts, it warns again.");
+                ImGui.SameLine();
+                if (Widgets.SmallButton("Mute", ButtonKind.Ghost)) undercuts.Mute(u.Key);
+                Widgets.Tip("Never warn about this item (unmute at the bottom of this page). Runs still reprice it normally.");
+                ImGui.SameLine();
+                if (Widgets.SmallButton("Full page", ButtonKind.Ghost))
+                    item = new ItemRef(u.Key, u.ItemId, u.IsHq, u.Name, u.Retainer, u.MyPrice, u.Quantity);
+                Widgets.Tip("Open the item's full listings page.");
+            }) { Fixed = 215 },
+        },
+    };
 
     /// <summary>The listings under an opened undercut row, so you can tell an outlier at a glance.</summary>
     private void DrawUndercutListings(Undercut u)
     {
         var dl = ImGui.GetWindowDrawList();
-        var start = ImGui.GetCursorScreenPos();
-        float indent = 22;
-        ImGui.Indent(indent);
-        ImGui.BeginGroup();
 
         if (!Store.Markets.TryGetValue(u.Key, out var m))
         {
@@ -241,12 +179,6 @@ public sealed partial class MainWindow
             }
             if (m.Offers.Count > 15) Widgets.Faint($"+{m.Offers.Count - 15} more on the full page");
         }
-
-        ImGui.EndGroup();
-        ImGui.Unindent(indent);
-        var end = ImGui.GetItemRectMax();
-        dl.AddRectFilled(start + new Vector2(8, 0), new Vector2(start.X + 10, end.Y), Theme.U32(Theme.Alpha(Theme.Accent, 0.6f)), 1f);
-        ImGui.Dummy(new Vector2(0, 4));
     }
 
     private void DrawMuted(float width)

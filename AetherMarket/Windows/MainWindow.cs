@@ -30,7 +30,6 @@ public sealed partial class MainWindow : AppWindow
     private bool jumpRequested;
     private bool scrollTopRequested;
     /// <summary>Undercut rows opened to show their listings ("retainerId|key").</summary>
-    private readonly HashSet<string> expandedUndercuts = new();
     private (int, int)? lastCursor;
     /// <summary>The cursor (and item name there) the follow last scrolled to.</summary>
     private (int, int)? scrolledTo;
@@ -183,6 +182,20 @@ public sealed partial class MainWindow : AppWindow
             ImGui.SameLine();
             Widgets.Pill("Following", Theme.Blue);
         }
+    }
+
+    /// <summary>What the find box can do here, besides opening pages and settings.</summary>
+    protected override void Commands(CommandList list)
+    {
+        if (runner.Running)
+        {
+            list.Add(runner.Paused ? "Resume the run" : "Pause the run", runner.Paused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, () => runner.Paused = !runner.Paused);
+            list.Add("Stop the run", FontAwesomeIcon.Stop, runner.Stop);
+            return;
+        }
+        list.Add("Run all retainers", FontAwesomeIcon.Play, () => runner.Start(ventures: cfg.VenturesDuringRuns), keywords: "start reprice undercut");
+        list.Add("Run and sell from my sell list", FontAwesomeIcon.Coins, () => runner.Start(ventures: cfg.VenturesDuringRuns, sell: true), keywords: "start list post");
+        list.Add("Collect and send ventures", FontAwesomeIcon.Compass, () => runner.Start(ventures: true, market: false), keywords: "venture exploration");
     }
 
     protected override void DrawActions()

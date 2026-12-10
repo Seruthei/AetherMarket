@@ -104,6 +104,18 @@ settings. The page shows everything that's copied before you send it.
 AetherMarket asks [Universalis](https://universalis.app) for prices. It sends only world, data center or region names and item
 IDs, nothing about you.
 
+## Make it yours
+
+Open **Settings** and find **Appearance**.
+
+- **Looks**: Aether, Abyss, Ember, Grove, Sakura or Graphite. One click changes every color in the window.
+- **Glass**: a solid window, glass the game shows through, or blurred glass that softens the game behind it so text stays easy to read.
+- **Living header**: the top of the window shows what's happening. Light drifts while nothing is going on, streams during a run, bursts when the run finishes and turns red if something went wrong. Turn it off if you'd rather it held still.
+
+The magnifying glass at the top of the window finds any page or setting as you type, and can start, pause or stop a run.
+
+Every list sorts when you click a heading, and a right-click on the headings picks the columns you see.
+
 ## Build it yourself (Windows)
 
 1. Install the **.NET 10 SDK** (x64) and launch the game with Dalamud (XIVLauncher) at least once.

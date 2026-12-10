@@ -98,26 +98,24 @@ public sealed partial class MainWindow
     private void DrawPlan(List<SellAction> rows, float width, string empty)
     {
         Widgets.BeginCard(width);
-        if (rows.Count == 0) { Widgets.Muted(empty); Widgets.EndCard(); return; }
-        if (ImGui.BeginTable("##plan", 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings, new Vector2(Widgets.CardInnerWidth, 0)))
+        if (rows.Count == 0) Widgets.Muted(empty);
+        else (planTable ??= PlanTable()).Draw(rows);
+        Widgets.EndCard();
+    }
+
+    private DataTable<SellAction>? planTable;
+    private DataTable<StockItem>? bagTable;
+
+    /// <summary>What the next run will do with each thing in your bags.</summary>
+    private DataTable<SellAction> PlanTable() => new()
+    {
+        Columns =
         {
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3f);
-            ImGui.TableSetupColumn("Have", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-            ImGui.TableSetupColumn("Worth", ImGuiTableColumnFlags.WidthStretch, 1f);
-            ImGui.TableSetupColumn("What happens", ImGuiTableColumnFlags.WidthStretch, 3f);
-            ImGui.TableSetupColumn("##a", ImGuiTableColumnFlags.WidthFixed, Widgets.ButtonWidth("Never sell", true));
-            int i = 0;
-            foreach (var a in rows)
+            new("Item", a => ItemName(a.Item)) { Weight = 3f, SortBy = a => a.Item.Name },
+            new("Have", a => $"{a.Item.Quantity:N0}", _ => Theme.TextMuted) { Weight = 0.7f, Right = true, SortBy = a => a.Item.Quantity },
+            new("Worth", a => WorthCell(a.Item)) { Weight = 1f, SortBy = a => Worth(a.Item), Tip = "Universalis's recent sales on your home world, each." },
+            new("What happens", a =>
             {
-                ImGui.PushID(i++);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ItemName(a.Item);
-                ImGui.TableNextColumn();
-                Widgets.Colored($"{a.Item.Quantity:N0}", Theme.TextMuted);
-                ImGui.TableNextColumn();
-                WorthCell(a.Item);
-                ImGui.TableNextColumn();
                 var color = a.Kind switch { SellKind.List => Theme.Good, SellKind.Vendor => Theme.Teal, _ => Theme.Amber };
                 Widgets.Colored(a.Why, color, wrap: true);
                 if (a.Kind == SellKind.List)
@@ -131,18 +129,17 @@ public sealed partial class MainWindow
                 }
                 if (a.Rule != null && (a.Floor > 0 || a.Ceiling > 0 || a.Fixed > 0))
                     Widgets.Faint(a.Fixed > 0 ? $"Fixed {a.Fixed:N0}" : $"Floor {a.Floor:N0} · ceiling {(a.Ceiling > 0 ? a.Ceiling.ToString("N0") : "none")}");
-                ImGui.TableNextColumn();
+            }) { Weight = 3f, SortBy = a => (int)a.Kind },
+            new("", a =>
+            {
                 if (!cfg.NeverSell.Contains(a.Item.ItemId))
                 {
                     if (Widgets.SmallButton("Never sell")) { cfg.NeverSell.Add(a.Item.ItemId); cfg.Save(); stockAt = DateTime.MinValue; }
                 }
                 else if (Widgets.SmallButton("Allow")) { cfg.NeverSell.Remove(a.Item.ItemId); cfg.Save(); stockAt = DateTime.MinValue; }
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
-        Widgets.EndCard();
-    }
+            }) { Fixed = Widgets.ButtonWidth("Never sell", true) / Theme.Scale + 6 },
+        },
+    };
 
     private void DrawBags(float width)
     {
@@ -153,61 +150,64 @@ public sealed partial class MainWindow
         var f = sellSearch.Trim();
         var rows = stockShown.Where(s => f.Length == 0 || s.Name.Contains(f, StringComparison.OrdinalIgnoreCase)).ToList();
         if (rows.Count == 0) Widgets.Muted("Nothing in your bags to show.");
-        else if (ImGui.BeginTable("##bags", 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0)))
+        else (bagTable ??= BagTable()).Draw(rows);
+        Widgets.EndCard();
+    }
+
+    /// <summary>Everything in your bags, and where each thing should go.</summary>
+    private DataTable<StockItem> BagTable()
+    {
+        float market = Widgets.ButtonWidth("Market board", true), npc = Widgets.ButtonWidth("NPC ✓", true), never = Widgets.ButtonWidth("Never ✓", true);
+        float gap = ImGui.GetStyle().ItemSpacing.X;
+        market = Math.Max(market, ImGui.CalcTextSize("ON SELL LIST").X + Theme.Px(20)); // the tag that takes the button's place
+        return new()
         {
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3f);
-            ImGui.TableSetupColumn("Have", ImGuiTableColumnFlags.WidthStretch, 0.6f);
-            ImGui.TableSetupColumn("Worth", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-            ImGui.TableSetupColumn("Where", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-            ImGui.TableSetupColumn("##do", ImGuiTableColumnFlags.WidthFixed, Widgets.ButtonWidth("Market board", true) + Widgets.ButtonWidth("NPC", true) + Widgets.ButtonWidth("Never", true) + 16);
-            int i = 0;
-            foreach (var s in rows)
+            Columns =
             {
-                ImGui.PushID(i++);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ItemName(s);
-                ImGui.TableNextColumn();
-                Widgets.Colored($"{s.Quantity:N0}", Theme.TextMuted);
-                ImGui.TableNextColumn();
-                WorthCell(s);
-                ImGui.TableNextColumn();
-                Widgets.Colored(s.Source, Theme.TextFaint);
-                ImGui.TableNextColumn();
-                var rule = cfg.SellList.FirstOrDefault(r => r.ItemId == s.ItemId);
-                if (rule != null) { Widgets.Pill("ON SELL LIST", Theme.Good); }
-                else if (s.Marketable && Widgets.SmallButton("Market board"))
+                new("Item", ItemName) { Weight = 3f, SortBy = s => s.Name },
+                new("Have", s => $"{s.Quantity:N0}", _ => Theme.TextMuted) { Weight = 0.6f, Right = true, SortBy = s => s.Quantity },
+                new("Worth", WorthCell) { Weight = 1.2f, SortBy = s => Worth(s), Tip = "Universalis's recent sales on your home world, each." },
+                new("Where", s => s.Source, _ => Theme.TextFaint) { Weight = 0.8f, SortBy = s => s.Source },
+                new("Send to", s =>
                 {
-                    cfg.SellList.Add(new SellRule { ItemId = s.ItemId, Name = s.Name });
-                    cfg.Save();
-                    stockAt = DateTime.MinValue;
-                }
-                ImGui.SameLine();
-                if (s.NpcPrice > 0)
-                {
-                    bool v = cfg.VendorList.Contains(s.ItemId);
-                    if (Widgets.SmallButton(v ? "NPC ✓" : "NPC", v ? ButtonKind.Primary : ButtonKind.Secondary))
+                    // Each button keeps its own place, so a column of them lines up whatever a row is missing.
+                    float x = ImGui.GetCursorPosX();
+                    var rule = cfg.SellList.FirstOrDefault(r => r.ItemId == s.ItemId);
+                    if (rule != null) Widgets.Pill("ON SELL LIST", Theme.Good);
+                    else if (s.Marketable && Widgets.SmallButton("Market board"))
                     {
-                        if (v) cfg.VendorList.Remove(s.ItemId); else cfg.VendorList.Add(s.ItemId);
+                        cfg.SellList.Add(new SellRule { ItemId = s.ItemId, Name = s.Name });
                         cfg.Save();
                         stockAt = DateTime.MinValue;
                     }
-                    Widgets.Tip($"Sell to an NPC through a retainer ({s.NpcPrice:N0} gil each). Needs Vendor junk on (Sell rules).");
-                    ImGui.SameLine();
-                }
-                bool never = cfg.NeverSell.Contains(s.ItemId);
-                if (Widgets.SmallButton(never ? "Never ✓" : "Never", never ? ButtonKind.Danger : ButtonKind.Ghost))
-                {
-                    if (never) cfg.NeverSell.Remove(s.ItemId); else cfg.NeverSell.Add(s.ItemId);
-                    cfg.Save();
-                    stockAt = DateTime.MinValue;
-                }
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
-        Widgets.EndCard();
+                    if (s.NpcPrice > 0)
+                    {
+                        ImGui.SameLine(); ImGui.SetCursorPosX(x + market + gap);
+                        bool v = cfg.VendorList.Contains(s.ItemId);
+                        if (Widgets.SmallButton(v ? "NPC ✓" : "NPC", v ? ButtonKind.Primary : ButtonKind.Secondary))
+                        {
+                            if (v) cfg.VendorList.Remove(s.ItemId); else cfg.VendorList.Add(s.ItemId);
+                            cfg.Save();
+                            stockAt = DateTime.MinValue;
+                        }
+                        Widgets.Tip($"Sell to an NPC through a retainer ({s.NpcPrice:N0} gil each). Needs Vendor junk on (Sell rules).");
+                    }
+                    ImGui.SameLine(); ImGui.SetCursorPosX(x + market + npc + gap * 2);
+                    bool off = cfg.NeverSell.Contains(s.ItemId);
+                    if (Widgets.SmallButton(off ? "Never ✓" : "Never", off ? ButtonKind.Danger : ButtonKind.Ghost))
+                    {
+                        if (off) cfg.NeverSell.Remove(s.ItemId); else cfg.NeverSell.Add(s.ItemId);
+                        cfg.Save();
+                        stockAt = DateTime.MinValue;
+                    }
+                    Widgets.Tip("Never sell this, whatever the rules say.");
+                }) { Fixed = (market + npc + never + gap * 2) / Theme.Scale + 8 },
+            },
+        };
     }
+
+    /// <summary>What one of these is worth, for sorting: unknown sorts as nothing.</summary>
+    private static int Worth(StockItem s) => s.Marketable ? PriceBook.Get(s.ItemId)?.For(s.Hq) ?? 0 : (int)s.NpcPrice;
 
     private void DrawSellRetainers(float width)
     {

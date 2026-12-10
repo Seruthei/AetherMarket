@@ -27,16 +27,8 @@ public static class ItemIcon
     /// </summary>
     public static void Draw(uint itemId, bool hq = false, float size = 0)
     {
-        if (Cfg?.ShowItemIcons == false || itemId == 0) return;
-        var icon = IconOf(itemId);
-        if (icon == 0) return;
-        if (size <= 0) size = ImGui.GetTextLineHeight() + 4;
-        var wrap = Services.Textures.GetFromGameIcon(new GameIconLookup(icon, hq)).GetWrapOrEmpty();
-        var y = ImGui.GetCursorPosY();
-        ImGui.SetCursorPosY(y - 2);
-        ImGui.Image(wrap.Handle, new Vector2(size, size));
-        if (ImGui.IsItemHovered() && hq) Widgets.Tooltip("High quality");
-        ImGui.SameLine(0, 6);
-        ImGui.SetCursorPosY(y);
+        // The shared icon: rounded, lined up with the text, and a quiet tile while the picture loads.
+        GameIcon.Enabled = Cfg?.ShowItemIcons != false;
+        if (itemId != 0) GameIcon.Item(itemId, hq, size);
     }
 }

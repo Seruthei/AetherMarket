@@ -201,49 +201,43 @@ public sealed partial class MainWindow
             ImGui.SameLine();
             Widgets.Colored($"{all.Count(e => e.Changed)} repriced · {all.Count(e => e.State == RowState.Flagged)} flagged · {all.Count} checked", Theme.TextMuted);
 
-            if (ImGui.BeginTable("##entries", 5, ImGuiTableFlags.SizingStretchProp, new Vector2(Widgets.CardInnerWidth, 0)))
-            {
-                ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.2f);
-                ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 1.6f);
-                ImGui.TableSetupColumn("Lowest", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-                ImGui.TableSetupColumn("Result", ImGuiTableColumnFlags.WidthStretch, 0.9f);
-                ImGui.TableSetupColumn("Time", ImGuiTableColumnFlags.WidthFixed, 44);
-                foreach (var e in g)
-                {
-                    ImGui.TableNextRow();
-                    ImGui.TableNextColumn();
-                    Widgets.Colored(e.Name, Theme.Text);
-                    if (e.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-                    if (e.Note.Length > 0 && ImGui.IsItemHovered()) Widgets.Tooltip(e.Note);
-
-                    ImGui.TableNextColumn();
-                    if (e.Changed)
-                    {
-                        Widgets.Colored($"{e.OldPrice:N0}", Theme.TextMuted);
-                        ImGui.SameLine(); Widgets.Colored("→", Theme.TextFaint);
-                        ImGui.SameLine(); Widgets.Colored($"{e.NewPrice:N0}", Theme.Good);
-                        double pct = e.OldPrice > 0 ? 100.0 * (e.NewPrice!.Value - e.OldPrice) / e.OldPrice : 0;
-                        var pctText = Math.Abs(pct) < 0.05 ? (pct < 0 ? "-<0.1%" : "+<0.1%") : $"{pct:+0.#;-0.#}%";
-                        ImGui.SameLine(); Widgets.Colored(pctText, Theme.TextFaint);
-                    }
-                    else Widgets.Colored($"{e.OldPrice:N0}", Theme.TextMuted);
-
-                    ImGui.TableNextColumn();
-                    Widgets.Colored(e.Lowest is int lo ? $"{lo:N0}" : "–", Theme.TextMuted);
-
-                    ImGui.TableNextColumn();
-                    Widgets.Colored(StateLabel(e.State), StateColor(e.State));
-                    if (ImGui.IsItemHovered() && e.Note.Length > 0) Widgets.Tooltip(e.Note);
-
-                    ImGui.TableNextColumn();
-                    Widgets.Colored($"{e.Time:HH:mm}", Theme.TextFaint);
-                }
-                ImGui.EndTable();
-            }
+            entryTable.Draw(g.ToList());
             Widgets.EndCard();
             ImGui.PopID();
         }
     }
+
+    /// <summary>What one run checked on one retainer. Shared by every retainer's card, so they sort alike.</summary>
+    private readonly DataTable<RunEntry> entryTable = new()
+    {
+        Columns =
+        {
+            new("Item", e =>
+            {
+                GameIcon.Item(e.ItemId, e.IsHq);
+                Widgets.Colored(e.Name, Theme.Text);
+                if (e.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
+                if (e.Note.Length > 0 && ImGui.IsItemHovered()) Widgets.Tooltip(e.Note);
+            }) { Weight = 2.2f, SortBy = e => e.Name },
+            new("Price", e =>
+            {
+                if (!e.Changed) { Widgets.Colored($"{e.OldPrice:N0}", Theme.TextMuted); return; }
+                Widgets.Colored($"{e.OldPrice:N0}", Theme.TextMuted);
+                ImGui.SameLine(); Widgets.Colored("→", Theme.TextFaint);
+                ImGui.SameLine(); Widgets.Colored($"{e.NewPrice:N0}", Theme.Good);
+                double pct = e.OldPrice > 0 ? 100.0 * (e.NewPrice!.Value - e.OldPrice) / e.OldPrice : 0;
+                var pctText = Math.Abs(pct) < 0.05 ? (pct < 0 ? "-<0.1%" : "+<0.1%") : $"{pct:+0.#;-0.#}%";
+                ImGui.SameLine(); Widgets.Colored(pctText, Theme.TextFaint);
+            }) { Weight = 1.6f, SortBy = e => e.NewPrice ?? e.OldPrice },
+            new("Lowest", e => e.Lowest is int lo ? $"{lo:N0}" : "–", _ => Theme.TextMuted) { Weight = 0.8f, Right = true, SortBy = e => e.Lowest },
+            new("Result", e =>
+            {
+                Widgets.Colored(StateLabel(e.State), StateColor(e.State));
+                if (ImGui.IsItemHovered() && e.Note.Length > 0) Widgets.Tooltip(e.Note);
+            }) { Weight = 0.9f, SortBy = e => StateLabel(e.State) },
+            new("Time", e => $"{e.Time:HH:mm}", _ => Theme.TextFaint) { Fixed = 44, SortBy = e => e.Time },
+        },
+    };
 
     private static string DayLabel(DateTime t)
     {

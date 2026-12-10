@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -62,13 +62,9 @@ internal static class ProfitPage
         }),
     };
 
-    private const int PageSize = 60;
-    private static int shown = PageSize;
-    private static int sortBy = -1;                                          // -1 = the tool's own order
-    private static bool ascending;
     private static string search = "";
-    private static string? open;
-    private static (ToolResult? Of, int Sort, bool Up, string Find) viewKey;
+    private static (ToolResult? Of, string Find) viewKey;
+    private static (string For, ProfitBoard Board, MapGather? Maps, DataTable<ToolRow> Table)? rowTable;
     private static List<ToolRow> view = new();
 
     public static void Draw(ProfitBoard board, MapGather? maps, float width, Action<bool> setFar)
@@ -149,11 +145,8 @@ internal static class ProfitPage
 
     private static void ResetView()
     {
-        shown = PageSize;
-        sortBy = -1;
-        ascending = false;
         search = "";
-        open = null;
+        rowTable = null;
     }
 
     // ---------------------------------------------------------------- filters
@@ -213,6 +206,7 @@ internal static class ProfitPage
             if (Widgets.Toggle($"##{tool}{text}", ref value)) { set(value); changed = true; }
             Widgets.Tip(tip);
             ImGui.SameLine();
+            ImGui.AlignTextToFramePadding(); // level with the switch, which is as tall as a button
             Widgets.Colored(text, Theme.TextMuted);
             Widgets.Tip(tip);
         }
@@ -293,7 +287,7 @@ internal static class ProfitPage
                 Number("gil at least", s.MinValue, v => s.MinValue = v, "Hide anything that makes less than this.");
         }
         Next(200);
-        if (Widgets.Search("##prsearch", ref search, "Find in this list", 200)) shown = PageSize;
+        Widgets.Search("##prsearch", ref search, "Find in this list", 200);
         if (changed) board.Changed();
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
@@ -362,7 +356,7 @@ internal static class ProfitPage
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
 
-        void Pick(ulong id) { s.Retainer = id; shown = PageSize; open = null; board.Changed(); }
+        void Pick(ulong id) { s.Retainer = id; rowTable?.Table.Open.Clear(); board.Changed(); }
     }
 
     // ---------------------------------------------------------------- results
@@ -377,22 +371,25 @@ internal static class ProfitPage
             return;
         }
         var res = got.Result;
-        if (sortBy >= res.Columns.Length) sortBy = -1;
-        (ToolResult? Of, int Sort, bool Up, string Find) key = (res, sortBy, ascending, search);
+        (ToolResult? Of, string Find) key = (res, search);
         if (!key.Equals(viewKey))
         {
             viewKey = key;
             IEnumerable<ToolRow> rows = res.Rows;
             if (search.Trim() is { Length: > 0 } f) rows = rows.Where(r => r.Name.Contains(f, StringComparison.OrdinalIgnoreCase) || r.Sub.Contains(f, StringComparison.OrdinalIgnoreCase));
-            view = (sortBy < 0 ? rows.OrderByDescending(r => r.Score)
-                    : ascending ? rows.OrderBy(r => r.Cells[sortBy].Sort) : rows.OrderByDescending(r => r.Cells[sortBy].Sort)).ToList();
+            view = rows.OrderByDescending(r => r.Score).ToList();
         }
+
+        string columns = string.Join("|", res.Columns);
+        if (rowTable is not { } made || made.For != columns || made.Board != board || made.Maps != maps)
+            rowTable = made = (columns, board, maps, RowTable(board, res.Columns, maps));
+        var table = made.Table;
 
         Widgets.Colored($"{view.Count:N0} result{(view.Count == 1 ? "" : "s")}", Theme.Text);
         ImGui.SameLine();
-        Widgets.Colored((sortBy < 0 ? "· best first" : $"· by {res.Columns[sortBy].ToLowerInvariant()}") + " · click a column to sort, a row for details" +
+        Widgets.Colored((table.SortedBy is { } by ? $"· by {by.ToLowerInvariant()}" : "· best first") + " · click a column to sort, a row for details" +
                         (res.Unpriced > 0 ? $" · {res.Unpriced:N0} left out (no price for something they need)" : ""), Theme.TextFaint);
-        if (sortBy >= 0) { ImGui.SameLine(); if (Widgets.Link("Best first##prbest")) sortBy = -1; }
+        if (table.SortedBy != null) { ImGui.SameLine(); if (Widgets.Link("Best first##prbest")) table.SortedBy = null; }
         if (view.Count == 0)
         {
             Widgets.Muted(tool is ToolId.Crafting or ToolId.Leves or ToolId.Gathering or ToolId.GatherMaps
@@ -401,113 +398,70 @@ internal static class ProfitPage
             return;
         }
 
-        bool table = Begin(res, true, maps != null);
-        for (int i = 0; table && i < Math.Min(shown, view.Count); i++)
-        {
-            var row = view[i];
-            var id = $"{row.Item}|{row.Name}|{row.Sub}|{i}";
-            ImGui.PushID(i);
-            bool isOpen = open == id;
-            if (DrawRow(board, row, isOpen, maps)) { open = isOpen ? null : id; }
-            ImGui.PopID();                                                   // before EndTable, which checks the ID stack
-            if (!isOpen) continue;
-            ImGui.EndTable();                                                // details get the full width
-            DrawDetails(row);
-            table = Begin(res, false, maps != null);
-        }
-        if (table) ImGui.EndTable();
-        if (view.Count > shown && Widgets.Button($"Show more ({view.Count - shown:N0} left)##prmore")) shown += PageSize;
+        // The whole list: the table only draws the rows in view, so there's no "show more".
+        table.Draw(view);
         Widgets.EndCard();
-    }
-
-    private static float ActionWidth => Widgets.ButtonWidth("Gathering…");
-
-    private static bool Begin(ToolResult res, bool header, bool action)
-    {
-        // Same ID each time, so a table split by an open row keeps its column widths. The one with buttons has a column more.
-        if (!ImGui.BeginTable(action ? "##prtableA" : "##prtable", res.Columns.Length + (action ? 2 : 1), ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings,
-                              new Vector2(Widgets.CardInnerWidth, 0))) return false;
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3.6f);
-        foreach (var c in res.Columns) ImGui.TableSetupColumn(c, ImGuiTableColumnFlags.WidthStretch, 1f);
-        if (action) ImGui.TableSetupColumn("##action", ImGuiTableColumnFlags.WidthFixed, ActionWidth);
-        if (!header) return true;
-        ImGui.TableNextRow();
-        ImGui.TableNextColumn();
-        Widgets.Colored("ITEM", Theme.TextFaint);
-        for (int i = 0; i < res.Columns.Length; i++)
-        {
-            ImGui.TableNextColumn();
-            var text = res.Columns[i].ToUpperInvariant();
-            var pos = ImGui.GetCursorScreenPos();
-            if (ImGui.InvisibleButton($"##h{i}", new Vector2(Math.Max(1, ImGui.GetContentRegionAvail().X), ImGui.GetTextLineHeight())))
-            {
-                ascending = sortBy == i && !ascending;
-                sortBy = i;
-            }
-            bool hover = ImGui.IsItemHovered();
-            if (hover) { ImGui.SetMouseCursor(ImGuiMouseCursor.Hand); Widgets.Tooltip(res.Columns[i]); }
-            ImGui.GetWindowDrawList().AddText(pos, Theme.U32(sortBy == i ? Theme.Accent : hover ? Theme.Text : Theme.TextFaint), text);
-        }
-        return true;
     }
 
     private static Vector4 ColorOf(Tone t) => t switch { Tone.Good => Theme.Good, Tone.Warn => Theme.Amber, Tone.Normal => Theme.Text, _ => Theme.TextMuted };
 
-    private static bool DrawRow(ProfitBoard board, ToolRow row, bool isOpen, MapGather? maps)
+    /// <summary>Two lines tall: the name, then its tags and note.</summary>
+    private static float RowHeight => ImGui.GetTextLineHeight() * 2 + 6;
+
+    private static DataTable<ToolRow> RowTable(ProfitBoard board, string[] columns, MapGather? maps)
     {
-        float lh = ImGui.GetTextLineHeight(), h = lh * 2 + 6;
-        ImGui.TableNextRow(ImGuiTableRowFlags.None, h + 4);
-        if (row.Best) ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, Theme.U32(Theme.Alpha(Theme.Good, 0.12f)));
-        ImGui.TableNextColumn();
-        var pos = ImGui.GetCursorScreenPos();
-        bool clicked = ImGui.Selectable("##row", isOpen, ImGuiSelectableFlags.SpanAllColumns | ImGuiSelectableFlags.AllowItemOverlap, new Vector2(0, h));
-        if (ImGui.IsItemHovered()) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+        var table = new DataTable<ToolRow>
+        {
+            Key = r => $"{r.Item}|{r.Name}|{r.Sub}",
+            Detail = DrawDetails,
+            Tint = r => r.Best ? Theme.Good : null,
+        };
+        table.Columns.Add(new("Item", row =>
+        {
+            float lh = ImGui.GetTextLineHeight(), x = 0;
+            var pos = ImGui.GetCursorScreenPos();
+            if (row.Item != 0 && board.Data?.Icons.TryGetValue(row.Item, out var icon) == true)
+            {
+                GameIcon.Draw(icon, RowHeight - 2);
+                x = RowHeight + 6;
+            }
+            ImGui.SetCursorScreenPos(pos + new Vector2(x, 1));
+            Widgets.Colored(Widgets.Fit(row.Name, Widgets.CellRight - pos.X - x), row.Best ? Theme.Good : Theme.Text);
+            ImGui.SetCursorScreenPos(pos + new Vector2(x, lh + 4));
+            // Tags go before the note, which can be cut off by the column's edge.
+            foreach (var t in row.Tags.Take(3))
+            {
+                Widgets.Pill(t.Text, ColorOf(t.Tone));
+                Widgets.Tip(t.Tip);
+                ImGui.SameLine(0, 5);
+            }
+            Widgets.Colored(row.Sub, Theme.TextFaint);
+            Widgets.Tip(row.Sub);
+        }) { Weight = 3.6f, SortBy = r => r.Name });
 
-        float x = 0;
-        if (row.Item != 0 && board.Data?.Icons.TryGetValue(row.Item, out var icon) == true)
+        for (int n = 0; n < columns.Length; n++)
         {
-            ImGui.SetCursorScreenPos(pos + new Vector2(0, 1));
-            Icon(icon, h - 2);
-            x = h + 6;
+            int i = n;
+            table.Columns.Add(new(columns[i], row =>
+            {
+                if (i >= row.Cells.Length) return;
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (RowHeight - ImGui.GetTextLineHeight()) / 2);
+                Widgets.Colored(row.Cells[i].Text, ColorOf(row.Cells[i].Tone));
+            }) { SortBy = r => i < r.Cells.Length ? r.Cells[i].Sort : null, Tip = columns[i] });
         }
-        ImGui.SetCursorScreenPos(pos + new Vector2(x, 1));
-        Widgets.Colored(row.Name, row.Best ? Theme.Good : Theme.Text);
-        ImGui.SetCursorScreenPos(pos + new Vector2(x, lh + 4));
-        // Tags go before the note, which can be cut off by the column's edge.
-        foreach (var t in row.Tags.Take(3))
-        {
-            Widgets.Pill(t.Text, ColorOf(t.Tone));
-            Widgets.Tip(t.Tip);
-            ImGui.SameLine(0, 5);
-        }
-        Widgets.Colored(row.Sub, Theme.TextFaint);
-        Widgets.Tip(row.Sub);
 
-        foreach (var c in row.Cells)
-        {
-            ImGui.TableNextColumn();
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (h - lh) / 2);
-            Widgets.Colored(c.Text, ColorOf(c.Tone));
-        }
         if (maps != null)
-        {
-            ImGui.TableNextColumn();
-            ImGui.SetCursorPosY(ImGui.GetCursorPosY() + Math.Max(0, (h - ImGui.GetFrameHeight()) / 2));
-            GatherButton(maps, row.Item, ActionWidth);
-            if (ImGui.IsItemHovered()) clicked = false;                      // the button, not the row
-        }
-        return clicked;
-
-        static void Icon(uint id, float size)
-        {
-            var tex = Services.Textures.GetFromGameIcon(new GameIconLookup(id)).GetWrapOrEmpty();
-            ImGui.Image(tex.Handle, new Vector2(size, size));
-        }
+            table.Columns.Add(new("", row =>
+            {
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + Math.Max(0, (RowHeight - ImGui.GetFrameHeight()) / 2));
+                GatherButton(maps, row.Item, Widgets.ButtonWidth("Gathering…"));
+            }) { Fixed = 110 });
+        return table;
     }
 
     private static void DrawDetails(ToolRow row)
     {
-        ImGui.Indent(40);
+        ImGui.Indent(18);
         foreach (var t in row.Tags) Widgets.Colored(t.Tip, ColorOf(t.Tone), wrap: true);
         foreach (var d in row.Details)
         {
@@ -527,7 +481,7 @@ internal static class ProfitPage
         }
         if (row.Spots.Count > 10) Widgets.Faint($"…and {row.Spots.Count - 10} more places.");
         if (Widgets.SmallButton("Copy name", ButtonKind.Ghost)) ImGui.SetClipboardText(row.Name[(row.Name.IndexOf("× ", StringComparison.Ordinal) is var c and >= 0 ? c + 2 : 0)..]);
-        ImGui.Unindent(40);
+        ImGui.Unindent(18);
         ImGui.Dummy(new Vector2(0, 4));
     }
 

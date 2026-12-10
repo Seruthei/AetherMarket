@@ -111,63 +111,51 @@ public sealed partial class MainWindow
         Widgets.BeginCard(width);
         Widgets.Colored($"LISTINGS ({rows.Count}{(rows.Count >= 60 ? ", cheapest 60" : "")})", Theme.TextFaint);
         if (rows.Count == 0) Widgets.Muted("Nobody was selling this when it was checked.");
-        else if (ImGui.BeginTable("##offers", 5, ImGuiTableFlags.SizingStretchProp, new Vector2(Widgets.CardInnerWidth, 0)))
+        else (offerTable ??= OfferTable()).Draw(rows);
+        Widgets.EndCard();
+    }
+
+    private DataTable<(SeenOffer Offer, Pricing.OfferRole Role)>? offerTable;
+
+    private static bool Dim(Pricing.OfferRole role) => role is Pricing.OfferRole.Ignored or Pricing.OfferRole.OtherQuality or Pricing.OfferRole.Mine;
+
+    /// <summary>Everyone selling the item that's open (the "item" field), and what each listing counts as.</summary>
+    private DataTable<(SeenOffer Offer, Pricing.OfferRole Role)> OfferTable() => new()
+    {
+        Tint = r => r.Role == Pricing.OfferRole.Lowest ? Theme.Accent : null,
+        Columns =
         {
-            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthFixed, 110);
-            ImGui.TableSetupColumn("Qty", ImGuiTableColumnFlags.WidthFixed, 50);
-            ImGui.TableSetupColumn("Seller", ImGuiTableColumnFlags.WidthStretch);
-            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 200);
-            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 90);
-
-            ImGui.TableNextRow();
-            foreach (var h in new[] { "PRICE", "QTY", "SELLER", "", "" })
+            new("Price", r => $"{r.Offer.Price:N0}", r => r.Role == Pricing.OfferRole.Lowest ? Theme.AccentHover : Dim(r.Role) ? Theme.TextFaint : Theme.Text)
+                { Fixed = 110, SortBy = r => r.Offer.Price },
+            new("Qty", r => r.Offer.Quantity.ToString(), r => Dim(r.Role) ? Theme.TextFaint : Theme.TextMuted) { Fixed = 50, SortBy = r => r.Offer.Quantity },
+            new("Seller", r =>
             {
-                ImGui.TableNextColumn();
-                Widgets.Colored(h, Theme.TextFaint);
-            }
-
-            for (int i = 0; i < rows.Count; i++)
+                Widgets.Colored(SellerName(r.Offer), Dim(r.Role) ? Theme.TextFaint : Theme.Text);
+                if (r.Offer.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
+            }) { SortBy = r => SellerName(r.Offer) },
+            new("Counts as", r =>
             {
-                var (o, role) = rows[i];
-                ImGui.PushID(i);
-                ImGui.TableNextRow();
-                if (role == Pricing.OfferRole.Lowest)
-                    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, Theme.U32(Theme.Alpha(Theme.Accent, 0.14f)));
-
-                bool dim = role is Pricing.OfferRole.Ignored or Pricing.OfferRole.OtherQuality or Pricing.OfferRole.Mine;
-                var tc = dim ? Theme.TextFaint : Theme.Text;
-
-                ImGui.TableNextColumn(); Widgets.Colored($"{o.Price:N0}", role == Pricing.OfferRole.Lowest ? Theme.AccentHover : tc);
-                ImGui.TableNextColumn(); Widgets.Colored(o.Quantity.ToString(), dim ? Theme.TextFaint : Theme.TextMuted);
-                ImGui.TableNextColumn(); Widgets.Colored(SellerName(o), tc);
-                if (o.IsHq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-
-                ImGui.TableNextColumn();
-                switch (role)
+                switch (r.Role)
                 {
                     case Pricing.OfferRole.Lowest: Widgets.Pill("LOWEST · YOU UNDERCUT THIS", Theme.Accent); break;
                     case Pricing.OfferRole.Bait: Widgets.Pill("BAIT · SKIPPED BY FILTER", Theme.Amber); break;
                     case Pricing.OfferRole.Ignored: Widgets.Pill("IGNORED BY YOU", Theme.TextMuted); break;
-                    case Pricing.OfferRole.OtherQuality: Widgets.Pill(o.IsHq ? "HQ · NOT COMPARED" : "NQ · NOT COMPARED", Theme.TextFaint); break;
+                    case Pricing.OfferRole.OtherQuality: Widgets.Pill(r.Offer.IsHq ? "HQ · NOT COMPARED" : "NQ · NOT COMPARED", Theme.TextFaint); break;
                     case Pricing.OfferRole.Mine: Widgets.Pill("YOURS", Theme.Teal); break;
                 }
-
-                ImGui.TableNextColumn();
-                if (role is Pricing.OfferRole.Lowest or Pricing.OfferRole.Competitor or Pricing.OfferRole.Bait)
+            }) { Fixed = 200 },
+            new("", r =>
+            {
+                if (item is not { } it) return;
+                if (r.Role is Pricing.OfferRole.Lowest or Pricing.OfferRole.Competitor or Pricing.OfferRole.Bait)
                 {
-                    if (Widgets.SmallButton("Ignore")) cfg.IgnoreOffer(it.Key, o);
+                    if (Widgets.SmallButton("Ignore")) cfg.IgnoreOffer(it.Key, r.Offer);
                     Widgets.Tip("Leave this listing out. If this seller changes price, it counts again.");
                 }
-                else if (role == Pricing.OfferRole.Ignored)
-                {
-                    if (Widgets.SmallButton("Unignore", ButtonKind.Ghost)) cfg.UnignoreOffer(it.Key, o);
-                }
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
-        Widgets.EndCard();
-    }
+                else if (r.Role == Pricing.OfferRole.Ignored && Widgets.SmallButton("Unignore", ButtonKind.Ghost)) cfg.UnignoreOffer(it.Key, r.Offer);
+            }) { Fixed = 90 },
+        },
+    };
 
     private static string SellerName(SeenOffer o) => o.RetainerName.Length > 0 ? o.RetainerName : $"Retainer {o.RetainerId % 100000}";
 

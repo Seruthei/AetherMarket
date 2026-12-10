@@ -57,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         GameText.Cfg = cfg;
         DataCenters.Cfg = cfg;
         UI.ItemIcon.Cfg = cfg;
+        GameIcon.Enabled = cfg.ShowItemIcons;
         capture = new MarketCapture();
         var store = new Store(pi.GetPluginConfigDirectory());
         runner = new Runner(cfg, capture, store);

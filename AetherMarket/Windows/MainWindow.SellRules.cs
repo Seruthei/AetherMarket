@@ -45,62 +45,10 @@ public sealed partial class MainWindow
         if (rulesNote.Length > 0) { ImGui.SameLine(); Widgets.Colored(rulesNote, Theme.Amber); }
 
         if (cfg.SellList.Count == 0) Widgets.Muted("Nothing on it yet. Add items here, or from the Sell page's Bags tab.");
-        else if (ImGui.BeginTable("##selllist", 10, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0)))
+        else
         {
-            ImGui.TableSetupColumn("On", ImGuiTableColumnFlags.WidthFixed, Theme.Px(40));
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.4f);
-            foreach (var c in new[] { "Quality", "Floor", "Ceiling", "Fixed", "Lot", "Keep", "Up" })
-                ImGui.TableSetupColumn(c, ImGuiTableColumnFlags.WidthStretch, 1f);
-            ImGui.TableSetupColumn("##x", ImGuiTableColumnFlags.WidthFixed, Theme.Px(28));
-            ImGui.TableNextRow();
-            foreach (var (h, tip) in new[]
-            {
-                ("", ""), ("ITEM", "Preferred retainer under the name: new lots go there first."), ("QUALITY", ""),
-                ("FLOOR", "Never below this. 0 = none."), ("CEILING", "Never above this. 0 = none."), ("FIXED", "Always this price. 0 = follow the market."),
-                ("LOT", "Items per listing. 0 = the whole stack."), ("KEEP", "Left in your bags."), ("UP", "Listings to keep up at once (1–20)."), ("", ""),
-            })
-            {
-                ImGui.TableNextColumn();
-                Widgets.Colored(h, Theme.TextFaint);
-                if (tip.Length > 0) Widgets.Tip(tip);
-            }
-            SellRule? remove = null;
-            int i = 0;
-            var retainers = cfg.RetainerNames.ToList();
-            foreach (var r in cfg.SellList)
-            {
-                ImGui.PushID(i++);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                bool on = r.Active;
-                if (Widgets.Toggle("##on", ref on)) { r.Active = on; cfg.Save(); }
-                ImGui.TableNextColumn();
-                ItemIcon.Draw(r.ItemId);
-                Widgets.Colored(r.Name, r.Active ? Theme.Text : Theme.TextFaint);
-                var pref = r.PreferredRetainer != 0 && cfg.RetainerNames.TryGetValue(r.PreferredRetainer, out var pn) ? pn : "Any retainer";
-                ImGui.SetNextItemWidth(Theme.Px(140));
-                if (Widgets.BeginSelect("##pref", pref))
-                {
-                    if (ImGui.Selectable("Any retainer", r.PreferredRetainer == 0)) { r.PreferredRetainer = 0; cfg.Save(); }
-                    foreach (var (id, name) in retainers)
-                        if (ImGui.Selectable(name, r.PreferredRetainer == id)) { r.PreferredRetainer = id; cfg.Save(); }
-                    ImGui.EndCombo();
-                }
-                ImGui.TableNextColumn();
-                int q = (int)r.Quality;
-                if (Widgets.Select("##q", ref q, new[] { "Both", "NQ", "HQ" }, Theme.Px(70))) { r.Quality = (QualityPick)q; cfg.Save(); }
-                Num("##floor", r.Floor, v => r.Floor = v, 0, 999_999_999);
-                Num("##ceil", r.Ceiling, v => r.Ceiling = v, 0, 999_999_999);
-                Num("##fixed", r.Fixed, v => r.Fixed = v, 0, 999_999_999);
-                Num("##lot", r.LotSize, v => r.LotSize = v, 0, 9999);
-                Num("##keep", r.Keep, v => r.Keep = v, 0, 99_999);
-                Num("##up", r.ListingsUp, v => r.ListingsUp = v, 1, 20);
-                ImGui.TableNextColumn();
-                if (Widgets.IconButton("##del", FontAwesomeIcon.Times, "Take it off the sell list", Theme.Red)) remove = r;
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-            if (remove != null) { cfg.SellList.Remove(remove); cfg.Save(); }
+            (sellListTable ??= SellListTable()).Draw(cfg.SellList);
+            if (sellListRemove != null) { cfg.SellList.Remove(sellListRemove); sellListRemove = null; cfg.Save(); }
         }
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
@@ -179,7 +127,7 @@ public sealed partial class MainWindow
         uint? unban = null;
         foreach (var id in cfg.NeverSell.OrderBy(ItemLookup.NameFor))
         {
-            ItemIcon.Draw(id);
+            GameIcon.Item(id);
             Widgets.Colored(ItemLookup.NameFor(id), Theme.Text);
             ImGui.SameLine();
             if (Widgets.SmallButton($"Allow##nv{id}", ButtonKind.Ghost)) unban = id;
@@ -213,12 +161,61 @@ public sealed partial class MainWindow
             catch (Exception ex) { rulesNote = $"The clipboard doesn't hold AetherMarket rules ({ex.Message})."; }
         }
         Widgets.EndCard();
+    }
 
-        void Num(string id, int value, Action<int> set, int min, int max)
+    private DataTable<SellRule>? sellListTable;
+    private SellRule? sellListRemove;
+
+    /// <summary>The sell list, edited in place: every cell but the name is a control.</summary>
+    private DataTable<SellRule> SellListTable()
+    {
+        // A number box as wide as its column.
+        Column<SellRule> Num(string title, string tip, Func<SellRule, int> get, Action<SellRule, int> set, int min, int max) =>
+            new(title, r =>
+            {
+                int v = get(r);
+                if (Widgets.Number("##n", ref v, min, max, width: Math.Max(Theme.Px(40), Widgets.CellRight - ImGui.GetCursorScreenPos().X))) { set(r, v); cfg.Save(); }
+            }) { Weight = 1f, Tip = tip };
+
+        return new()
         {
-            ImGui.TableNextColumn();
-            int v = value;
-            if (Widgets.Number(id, ref v, min, max, width: -1)) { set(v); cfg.Save(); }
-        }
+            Columns =
+            {
+                new("On", r =>
+                {
+                    bool on = r.Active;
+                    if (Widgets.Toggle("##on", ref on)) { r.Active = on; cfg.Save(); }
+                }) { Fixed = 48, SortBy = r => r.Active },
+                new("Item", r =>
+                {
+                    GameIcon.Item(r.ItemId);
+                    Widgets.Colored(r.Name, r.Active ? Theme.Text : Theme.TextFaint);
+                    var pref = r.PreferredRetainer != 0 && cfg.RetainerNames.TryGetValue(r.PreferredRetainer, out var pn) ? pn : "Any retainer";
+                    ImGui.SetNextItemWidth(Theme.Px(140));
+                    if (Widgets.BeginSelect("##pref", pref))
+                    {
+                        if (ImGui.Selectable("Any retainer", r.PreferredRetainer == 0)) { r.PreferredRetainer = 0; cfg.Save(); }
+                        foreach (var (id, name) in cfg.RetainerNames.ToList())
+                            if (ImGui.Selectable(name, r.PreferredRetainer == id)) { r.PreferredRetainer = id; cfg.Save(); }
+                        ImGui.EndCombo();
+                    }
+                }) { Weight = 2.4f, SortBy = r => r.Name, Tip = "The retainer under the name is where new lots go first." },
+                new("Quality", r =>
+                {
+                    int q = (int)r.Quality;
+                    if (Widgets.Select("##q", ref q, new[] { "Both", "NQ", "HQ" }, Theme.Px(70))) { r.Quality = (QualityPick)q; cfg.Save(); }
+                }) { Weight = 1f },
+                Num("Floor", "Never below this. 0 = none.", r => r.Floor, (r, v) => r.Floor = v, 0, 999_999_999),
+                Num("Ceiling", "Never above this. 0 = none.", r => r.Ceiling, (r, v) => r.Ceiling = v, 0, 999_999_999),
+                Num("Fixed", "Always this price. 0 = follow the market.", r => r.Fixed, (r, v) => r.Fixed = v, 0, 999_999_999),
+                Num("Lot", "Items per listing. 0 = the whole stack.", r => r.LotSize, (r, v) => r.LotSize = v, 0, 9999),
+                Num("Keep", "Left in your bags.", r => r.Keep, (r, v) => r.Keep = v, 0, 99_999),
+                Num("Up", "Listings to keep up at once (1 to 20).", r => r.ListingsUp, (r, v) => r.ListingsUp = v, 1, 20),
+                new("", r =>
+                {
+                    if (Widgets.IconButton("##del", FontAwesomeIcon.Times, "Take it off the sell list", Theme.Red)) sellListRemove = r;
+                }) { Fixed = 34 },
+            },
+        };
     }
 }

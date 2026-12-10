@@ -112,70 +112,69 @@ public sealed partial class MainWindow
         ImGui.Dummy(new Vector2(0, 4));
     }
 
+    /// <summary>One line of the Items, Retainers or Characters list: everything sold under one name.</summary>
+    private readonly record struct SaleGroup(string Name, uint ItemId, bool Hq, long Net, int Count, long Units);
+
+    private static readonly DataTable<SaleGroup> GroupTable = new()
+    {
+        Key = g => $"{g.Name}|{g.ItemId}|{g.Hq}",
+        Columns =
+        {
+            new("Name", g =>
+            {
+                if (g.ItemId != 0) GameIcon.Item(g.ItemId, g.Hq);
+                Widgets.Colored(g.Name, Theme.Text);
+            }) { Weight = 3f, SortBy = g => g.Name },
+            new("Gil", g => $"{g.Net:N0}", _ => Theme.Good) { Weight = 1f, Right = true, SortBy = g => g.Net, Tip = "After the market fee." },
+            new("Sales", g => $"{g.Count}", _ => Theme.TextMuted) { Weight = 0.7f, Right = true, SortBy = g => g.Count },
+            new("Units", g => $"{g.Units:N0}", _ => Theme.TextMuted) { Weight = 0.7f, Right = true, SortBy = g => g.Units },
+        },
+    };
+
     private static void SalesGroups(IEnumerable<(string Key, uint Id, bool Hq, List<SaleRecord> Rows)> groups)
     {
-        var list = groups.OrderByDescending(g => g.Rows.Sum(r => r.Net)).ToList();
+        // Most gil first, unless a heading is clicked.
+        var list = groups.Select(g => new SaleGroup(g.Key, g.Id, g.Hq, g.Rows.Sum(r => (long)r.Net), g.Rows.Count, g.Rows.Sum(r => (long)r.Quantity)))
+                         .OrderByDescending(g => g.Net).Take(200).ToList();
         if (list.Count == 0) { Widgets.Muted("No sales in this time."); return; }
-        if (!ImGui.BeginTable("##sagroups", 4, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0))) return;
-        ImGui.TableSetupColumn("Name", ImGuiTableColumnFlags.WidthStretch, 3f);
-        ImGui.TableSetupColumn("Gil", ImGuiTableColumnFlags.WidthStretch, 1f);
-        ImGui.TableSetupColumn("Sales", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-        ImGui.TableSetupColumn("Units", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-        foreach (var g in list.Take(200))
-        {
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            if (g.Id != 0) ItemIcon.Draw(g.Id, g.Hq);
-            Widgets.Colored(g.Key, Theme.Text);
-            ImGui.TableNextColumn();
-            Widgets.Colored($"{g.Rows.Sum(r => r.Net):N0}", Theme.Good);
-            ImGui.TableNextColumn();
-            Widgets.Colored($"{g.Rows.Count}", Theme.TextMuted);
-            ImGui.TableNextColumn();
-            Widgets.Colored($"{g.Rows.Sum(r => r.Quantity):N0}", Theme.TextMuted);
-        }
-        ImGui.EndTable();
+        GroupTable.Draw(list);
     }
+
+    private static string SaleSeenBy(SaleRecord r) =>
+        r.Source switch { SaleSource.Notice => "sale notice", SaleSource.History => "Sale History", SaleSource.Gone => "listing gone", _ => "Universalis" };
+
+    private static float SaleFade(SaleRecord r) => r.Counts ? 1f : 0.45f;
+
+    private static readonly DataTable<SaleRecord> RecentTable = new()
+    {
+        Columns =
+        {
+            new("When", r => r.At.Date == DateTime.Today ? r.At.ToString("HH:mm") : r.At.ToString("d MMM HH:mm"), r => Theme.Alpha(Theme.TextMuted, SaleFade(r)))
+                { Weight = 1f, SortBy = r => r.At },
+            new("Item", r =>
+            {
+                GameIcon.Item(r.ItemId, r.Hq);
+                Widgets.Colored($"{r.Name}{(r.Hq ? " (HQ)" : "")} ×{r.Quantity}", Theme.Alpha(Theme.Text, SaleFade(r)));
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##sale");
+                if (r.Dismissed) { ImGui.SameLine(); Widgets.Pill("NOT A SALE", Theme.TextFaint); }
+                else if (r.Uncertain && !r.Confirmed) { ImGui.SameLine(); Widgets.Pill("MAYBE", Theme.Amber); Widgets.Tip("The listing vanished while the item turned up in your bags or the retainer's: it may have been taken down. Right-click to count it."); }
+                if (ImGui.BeginPopup("##sale"))
+                {
+                    if (r.Counts ? ImGui.Selectable("Don't count this one") : ImGui.Selectable("Count this sale")) Sales.SetDismissed(r, r.Counts);
+                    ImGui.EndPopup();
+                }
+            }) { Weight = 3f, SortBy = r => r.Name },
+            new("Gil", r => $"{r.Net:N0}", r => Theme.Alpha(Theme.Good, SaleFade(r))) { Weight = 1f, Right = true, SortBy = r => r.Net },
+            new("Retainer", r => r.Retainer, r => Theme.Alpha(Theme.TextMuted, SaleFade(r))) { Weight = 1.2f, SortBy = r => r.Retainer },
+            new("Seen by", SaleSeenBy, r => Theme.Alpha(Theme.TextFaint, SaleFade(r))) { Weight = 1f, SortBy = SaleSeenBy },
+        },
+    };
 
     private static void DrawRecentSales(DateTime from)
     {
         Widgets.Faint("Right-click a sale to drop it from the totals, or to count it again.");
         var rows = Sales.All.Where(r => r.At >= from).Take(300).ToList();
         if (rows.Count == 0) { Widgets.Muted("No sales in this time."); return; }
-        if (!ImGui.BeginTable("##sarecent", 5, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.NoSavedSettings | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0))) return;
-        ImGui.TableSetupColumn("When", ImGuiTableColumnFlags.WidthStretch, 1f);
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 3f);
-        ImGui.TableSetupColumn("Gil", ImGuiTableColumnFlags.WidthStretch, 1f);
-        ImGui.TableSetupColumn("Retainer", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-        ImGui.TableSetupColumn("Seen by", ImGuiTableColumnFlags.WidthStretch, 1f);
-        int i = 0;
-        foreach (var r in rows)
-        {
-            ImGui.PushID(i++);
-            ImGui.TableNextRow();
-            var fade = r.Counts ? 1f : 0.45f;
-            ImGui.TableNextColumn();
-            Widgets.Colored(r.At.Date == DateTime.Today ? r.At.ToString("HH:mm") : r.At.ToString("d MMM HH:mm"), Theme.Alpha(Theme.TextMuted, fade));
-            ImGui.TableNextColumn();
-            ItemIcon.Draw(r.ItemId, r.Hq);
-            Widgets.Colored($"{r.Name}{(r.Hq ? " (HQ)" : "")} ×{r.Quantity}", Theme.Alpha(Theme.Text, fade));
-            if (ImGui.IsItemClicked(ImGuiMouseButton.Right)) ImGui.OpenPopup("##sale");
-            if (r.Dismissed) { ImGui.SameLine(); Widgets.Pill("NOT A SALE", Theme.TextFaint); }
-            else if (r.Uncertain && !r.Confirmed) { ImGui.SameLine(); Widgets.Pill("MAYBE", Theme.Amber); Widgets.Tip("The listing vanished while the item turned up in your bags or the retainer's: it may have been taken down. Right-click to count it."); }
-            if (ImGui.BeginPopup("##sale"))
-            {
-                if (r.Counts ? ImGui.Selectable("Don't count this one") : ImGui.Selectable("Count this sale")) Sales.SetDismissed(r, r.Counts);
-                ImGui.EndPopup();
-            }
-            ImGui.TableNextColumn();
-            Widgets.Colored($"{r.Net:N0}", Theme.Alpha(Theme.Good, fade));
-            ImGui.TableNextColumn();
-            Widgets.Colored(r.Retainer, Theme.Alpha(Theme.TextMuted, fade));
-            ImGui.TableNextColumn();
-            Widgets.Colored(r.Source switch { SaleSource.Notice => "sale notice", SaleSource.History => "Sale History", SaleSource.Gone => "listing gone", _ => "Universalis" },
-                            Theme.Alpha(Theme.TextFaint, fade));
-            ImGui.PopID();
-        }
-        ImGui.EndTable();
+        RecentTable.Draw(rows);
     }
 }

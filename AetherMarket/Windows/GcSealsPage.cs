@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -83,7 +83,7 @@ internal static class GcSealsPage
         Widgets.Colored("Group by world", Theme.TextMuted);
         ImGui.SameLine(0, 24);
         bool icons = cfg.ShowItemIcons;
-        if (Widgets.Toggle("##gcicons", ref icons)) { cfg.ShowItemIcons = icons; cfg.Save(); }
+        if (Widgets.Toggle("##gcicons", ref icons)) { cfg.ShowItemIcons = icons; GameIcon.Enabled = icons; cfg.Save(); }
         ImGui.SameLine();
         Widgets.Colored("Item icons", Theme.TextMuted);
         Widgets.Tip("The game's icon in front of each item, on every page. Same switch as Settings → Window.");
@@ -129,38 +129,46 @@ internal static class GcSealsPage
         else if (paused && open.Count > 0) Widgets.Colored("Paused", Theme.Amber);
         else if (open.Count > 0) Widgets.Faint("Sets off when your character is idle (not at a bell, in a duty or busy).");
 
-        if (ImGui.BeginTable("##gcq", 6, ImGuiTableFlags.SizingStretchProp, new Vector2(Widgets.CardInnerWidth, 0)))
-        {
-            ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.2f);
-            ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch, 1.2f);
-            ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-            ImGui.TableSetupColumn("Seals", ImGuiTableColumnFlags.WidthStretch, 0.7f);
-            ImGui.TableSetupColumn("Status", ImGuiTableColumnFlags.WidthStretch, 2.6f);
-            ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 70);
-            // Under way first, then waiting, then finished (newest first).
-            foreach (var o in orders.OrderBy(o => o.Finished ? 2 : o.Waiting ? 1 : 0).ThenByDescending(o => o.Finished ? o.Updated : DateTime.MinValue).ThenBy(o => o.Queued).Take(60))
-            {
-                ImGui.PushID(o.Id);
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn(); AetherMarket.UI.ItemIcon.Draw(o.ItemId); Widgets.Colored(o.Name, o.Finished ? Theme.TextMuted : Theme.Text);
-                ImGui.TableNextColumn(); Widgets.Colored($"{o.World}", Theme.TextMuted);
-                ImGui.TableNextColumn(); Widgets.Colored($"{o.Price:N0}{(o.Quantity > 1 ? $" ×{o.Quantity}" : "")}", Theme.TextMuted);
-                ImGui.TableNextColumn(); Widgets.Colored($"{o.Seals:N0}", Theme.Amber);
-                ImGui.TableNextColumn();
-                var (label, color) = StatusLabel(o);
-                Widgets.Pill(label, color);
-                ImGui.SameLine();
-                Widgets.Colored(o.Note, Theme.TextFaint);
-                if (ImGui.IsItemHovered() && o.Note.Length > 40) Widgets.Tooltip(o.Note);
-                ImGui.TableNextColumn();
-                if (!o.Finished && !o.CancelRequested && Widgets.SmallButton("Cancel", ButtonKind.Ghost)) gc.Cancel(o.Id);
-                else if (o.CancelRequested && !o.Finished) Widgets.Colored("Cancelling…", Theme.TextFaint);
-                ImGui.PopID();
-            }
-            ImGui.EndTable();
-        }
+        // Under way first, then waiting, then finished (newest first), unless a heading is clicked.
+        Tables(gc).Queue.Draw(orders.OrderBy(o => o.Finished ? 2 : o.Waiting ? 1 : 0).ThenByDescending(o => o.Finished ? o.Updated : DateTime.MinValue).ThenBy(o => o.Queued).Take(60).ToList());
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
+    }
+
+    private static (GcSeals For, DataTable<GcOrder> Queue, DataTable<GcDeal> Deals, DataTable<GcDeal> DealsByWorld)? tables;
+
+    /// <summary>The page's tables, made once (they remember how they're sorted).</summary>
+    private static (GcSeals For, DataTable<GcOrder> Queue, DataTable<GcDeal> Deals, DataTable<GcDeal> DealsByWorld) Tables(GcSeals gc)
+    {
+        if (tables is { } made && made.For == gc) return made;
+        var queue = new DataTable<GcOrder>
+        {
+            Key = o => o.Id.ToString(),
+            Columns =
+            {
+                new("Item", o => { GameIcon.Item(o.ItemId); Widgets.Colored(Widgets.Fit(o.Name, Widgets.CellRight - ImGui.GetCursorScreenPos().X), o.Finished ? Theme.TextMuted : Theme.Text); })
+                    { Weight = 2.2f, SortBy = o => o.Name },
+                new("World", o => o.World, _ => Theme.TextMuted) { Weight = 1.2f, SortBy = o => o.World },
+                new("Price", o => $"{o.Price:N0}{(o.Quantity > 1 ? $" ×{o.Quantity}" : "")}", _ => Theme.TextMuted) { Weight = 0.8f, SortBy = o => o.Price },
+                new("Seals", o => $"{o.Seals:N0}", _ => Theme.Amber) { Weight = 0.7f, SortBy = o => o.Seals },
+                new("Status", o =>
+                {
+                    var (label, color) = StatusLabel(o);
+                    Widgets.Pill(label, color);
+                    ImGui.SameLine();
+                    var note = Widgets.Fit(o.Note, Widgets.CellRight - ImGui.GetCursorScreenPos().X);
+                    Widgets.Colored(note, Theme.TextFaint);
+                    if (note != o.Note) Widgets.Tip(o.Note);
+                }) { Weight = 2.6f, SortBy = o => o.Status },
+                new("", o =>
+                {
+                    if (!o.Finished && !o.CancelRequested && Widgets.SmallButton("Cancel", ButtonKind.Ghost)) gc.Cancel(o.Id);
+                    else if (o.CancelRequested && !o.Finished) Widgets.Colored("Cancelling…", Theme.TextFaint);
+                }) { Fixed = 70 },
+            },
+        };
+        tables = (gc, queue, DealTable(gc, true), DealTable(gc, false));
+        return tables.Value;
     }
 
     private static (string, Vector4) StatusLabel(GcOrder o) => o.Status switch
@@ -193,7 +201,7 @@ internal static class GcSealsPage
         {
             Widgets.BeginCard(width);
             Widgets.Colored($"{deals.Count:N0} listings, best seals per gil first", Theme.Text);
-            DealTable("flat", deals.Take(MaxFlatRows).ToList(), gc, showWorld: true);
+            Tables(gc).Deals.Draw(deals.Take(MaxFlatRows).ToList());
             if (deals.Count > MaxFlatRows) Widgets.Faint($"…and {deals.Count - MaxFlatRows:N0} more. Raise the minimum to narrow it down.");
             Widgets.EndCard();
             return;
@@ -225,7 +233,7 @@ internal static class GcSealsPage
             Widgets.Tip($"Queue every listing here: one trip to {w.World} for {w.Seals:N0} seals.");
             if (!collapsed)
             {
-                DealTable("w", w.Deals.Take(MaxRowsPerWorld).ToList(), gc, showWorld: false);
+                Tables(gc).DealsByWorld.Draw(w.Deals.Take(MaxRowsPerWorld).ToList());
                 if (w.Deals.Count > MaxRowsPerWorld) Widgets.Faint($"…and {w.Deals.Count - MaxRowsPerWorld} more (Queue all includes them).");
             }
             Widgets.EndCard();
@@ -233,44 +241,26 @@ internal static class GcSealsPage
         }
     }
 
-    private static void DealTable(string id, List<GcDeal> rows, GcSeals gc, bool showWorld)
+    private static DataTable<GcDeal> DealTable(GcSeals gc, bool showWorld)
     {
-        int cols = showWorld ? 7 : 6;
-        if (!ImGui.BeginTable($"##gcd{id}", cols, ImGuiTableFlags.SizingStretchProp | ImGuiTableFlags.RowBg, new Vector2(Widgets.CardInnerWidth, 0)))
-            return;
-        ImGui.TableSetupColumn("Item", ImGuiTableColumnFlags.WidthStretch, 2.6f);
-        if (showWorld) ImGui.TableSetupColumn("World", ImGuiTableColumnFlags.WidthStretch, 1.3f);
-        ImGui.TableSetupColumn("Price", ImGuiTableColumnFlags.WidthStretch, 0.9f);
-        ImGui.TableSetupColumn("Seals", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-        ImGui.TableSetupColumn("Per gil", ImGuiTableColumnFlags.WidthStretch, 0.8f);
-        ImGui.TableSetupColumn("ilvl", ImGuiTableColumnFlags.WidthStretch, 0.5f);
-        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 70);
-        ImGui.TableNextRow();
-        foreach (var h in showWorld ? new[] { "ITEM", "WORLD", "PRICE", "SEALS", "PER GIL", "ILVL", "" } : new[] { "ITEM", "PRICE", "SEALS", "PER GIL", "ILVL", "" })
+        var table = new DataTable<GcDeal>();
+        table.Columns.Add(new("Item", d =>
         {
-            ImGui.TableNextColumn();
-            Widgets.Colored(h, Theme.TextFaint);
-        }
-        int i = 0;
-        foreach (var d in rows)
-        {
-            ImGui.PushID(i++);
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            AetherMarket.UI.ItemIcon.Draw(d.Item.Id, d.Hq);
+            GameIcon.Item(d.Item.Id, d.Hq);
             Widgets.Colored(d.Item.Name, Theme.Text);
             if (d.Quantity > 1) { ImGui.SameLine(); Widgets.Colored($"×{d.Quantity}", Theme.TextMuted); }
             if (d.Hq) { ImGui.SameLine(); Widgets.Pill("HQ", Theme.Amber); }
-            if (showWorld) { ImGui.TableNextColumn(); Widgets.Colored($"{d.World} ({d.Dc})", Theme.TextMuted); }
-            ImGui.TableNextColumn(); Widgets.Colored($"{d.Price:N0}", Theme.Text);
-            ImGui.TableNextColumn(); Widgets.Colored($"{d.SealsTotal:N0}", Theme.Amber);
-            ImGui.TableNextColumn(); Widgets.Colored($"{d.SealsPerGil:0.##}", Theme.Good);
-            ImGui.TableNextColumn(); Widgets.Colored($"{d.Item.Ilvl}", Theme.TextMuted);
-            ImGui.TableNextColumn();
+        }) { Weight = 2.6f, SortBy = d => d.Item.Name });
+        if (showWorld) table.Columns.Add(new("World", d => $"{d.World} ({d.Dc})", _ => Theme.TextMuted) { Weight = 1.3f, SortBy = d => d.World });
+        table.Columns.Add(new("Price", d => $"{d.Price:N0}") { Weight = 0.9f, Right = true, SortBy = d => d.Price });
+        table.Columns.Add(new("Seals", d => $"{d.SealsTotal:N0}", _ => Theme.Amber) { Weight = 0.8f, Right = true, SortBy = d => d.SealsTotal });
+        table.Columns.Add(new("Per gil", d => $"{d.SealsPerGil:0.##}", _ => Theme.Good) { Weight = 0.8f, Right = true, SortBy = d => d.SealsPerGil });
+        table.Columns.Add(new("ilvl", d => $"{d.Item.Ilvl}", _ => Theme.TextMuted) { Weight = 0.5f, Right = true, SortBy = d => d.Item.Ilvl });
+        table.Columns.Add(new("", d =>
+        {
             if (Widgets.SmallButton("Queue")) gc.Queue(d);
             Widgets.Tip($"Buy this on {d.World} for {d.Total:N0} gil ({d.SealsTotal:N0} seals, {d.Item.Xp:N0} GC experience).");
-            ImGui.PopID();
-        }
-        ImGui.EndTable();
+        }) { Fixed = 70 });
+        return table;
     }
 }
