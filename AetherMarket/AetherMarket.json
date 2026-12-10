@@ -1,0 +1,8 @@
+{
+  "Author": "Seruthei",
+  "Name": "AetherMarket",
+  "Punchline": "Sells your bags and keeps your retainers' listings cheapest, with pricing guards. Plus ways to make gil.",
+  "Description": "Lists items from your bags by your own sell rules, undercuts at the summoning bell and flags anything that trips a pricing guard instead of dumping it. Make gil finds what's worth crafting, gathering and venturing for on your world, and the GC seals page buys cheap turn-in gear. Open with /aethermarket or /am.",
+  "ApplicableVersion": "any",
+  "Tags": [ "market", "retainer", "undercut", "sell", "gil" ]
+}

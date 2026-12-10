@@ -1,0 +1,114 @@
+# AetherMarket
+
+A Dalamud plugin for Final Fantasy XIV that sells what's in your bags and keeps your retainers' listings the cheapest on the
+board, with guards that stop a bad price drop instead of dumping your items. **Make gil** finds what's worth crafting,
+gathering, venturing or buying on your world, and the **GC seals** page finds cheap gear to turn in.
+
+**[Join the Discord](https://discord.gg/UsTnrZvrsK)** for help, update news, bug reports and ideas.
+
+> **Early version.** Look at the Sell page before your first run: it shows everything a run would list, take back and sell
+> to the NPC. `/am read` does a run that only looks and changes nothing.
+
+> **At your own risk.** This automates gameplay, which is against the game's terms of service. Dalamud's official repository
+> wouldn't accept it.
+
+## Why AetherMarket
+
+- **Guards, not dumping.** A drop that's too big, below what the item usually sells for, or caused by one bait listing is held
+  back and flagged for you to approve. Your own retainers never count as competition.
+- **Sells your bags by your rules.** A sell list with a floor, ceiling or fixed price, lot size, how many to keep and how many
+  listings to have up. Category rules for everything else, and junk goes to the NPC.
+- **Item icons everywhere**, so you can see at a glance what's going on.
+- **Prices from your world.** Universalis fills in between runs, and you choose which data centers it looks at.
+- **Low spending limits.** Anything that buys by itself starts at a 10,000 gil limit, so it can't burn through your gil.
+
+## What you need
+
+Nothing, for runs at a summoning bell you've opened yourself. Optional:
+
+- [vnavmesh](https://github.com/awgil/ffxiv_navmesh): walks to a bell or a market board
+- Lifestream: teleports, the inn room, and world travel for GC seals
+- Gather & Chill: gathers timeworn maps for Make gil
+- AutoRetainer: Autopilot can start right after it's done
+- AetherDuty: pauses between duties so the GC seals queue can be bought
+
+## Install
+
+1. In game, type `/xlsettings` and open the **Experimental** tab.
+2. Under **Custom Plugin Repositories**, paste this link into the empty box:
+   ```
+   https://raw.githubusercontent.com/Seruthei/AetherMarket/main/repo.json
+   ```
+3. Click **+**, then **Save and Close**.
+4. Type `/xlplugins`, search for **AetherMarket** and click **Install**.
+5. Open it with `/am`, or just open a summoning bell.
+
+Turn off any other undercut or selling plugin first, so they don't both act at the bell. If you use AetherTweaks, turn off
+its Auto-Retry Compare Prices while AetherMarket runs.
+
+## What it does
+
+- **Sell:** what a run would list, take back and sell to the NPC, with what each item is worth. Sell now, Undercut now, or only
+  the retainers that need it.
+- **Sell rules:** per item a floor, ceiling or fixed price, lot size, how many to keep, how many listings up, NQ or HQ, and a
+  preferred retainer. Category rules, a never-sell list, and import or export as text.
+- **Undercutting:** reads the live listings and recent sales and goes just under the cheapest other seller. With **Raise when
+  cheapest** on, a price well under the next seller goes up to just below it.
+- **Guards:** step limit, floor from recent sales, bait filter and raise limit. Anything that trips one waits on the Flags page.
+- **Undercuts without a run:** Universalis and the market board pages you open show what's been undercut since your last run.
+- **Take back slow sellers:** listings that sat under your floor too long come back to your bags.
+- **NPC selling:** junk from a list you choose, or anything worth less than a set amount, goes to the retainer's shop.
+- **Protected items:** crafted items, items in your gear sets and gear worth many seals can be kept out of selling.
+- **Ventures:** collects them and sends every retainer out again during a run.
+- **Sales:** every sale your retainers made, per item, retainer and character, the last 30 days as a chart, and CSV export.
+- **Slow sellers:** listings that have sat for days, and items that get undercut after every reprice.
+- **GC seals:** green and blue gear on the market that's cheap for the seals it turns in for, grouped by world, with a buy queue.
+- **Make gil:** crafting, gathering, vendor buys, currencies, retainer ventures, maps and stack splitting, priced for your world.
+- **Autopilot:** starts a run by itself every 1, 2 or 4 hours once you've stood still, or right after AutoRetainer finishes.
+- **Safety:** stops and warns you when a Game Master is nearby or talks to you, holds runs while you type, and can add random
+  pauses.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/am` or `/aethermarket` | Opens the window |
+| `/am run` | Runs every retainer |
+| `/am sell` | Lists and sells to the NPC without repricing |
+| `/am read` | Looks at everything and changes nothing |
+| `/am undercuts` | Re-checks what's been undercut |
+| `/am ventures` | Only collects and sends ventures |
+| `/am history` | Only reads each retainer's sale history |
+| `/am autopilot` | Turns Autopilot on or off |
+| `/am pause` | Pauses or resumes a run |
+| `/am stop` | Stops right away |
+
+## Universalis
+
+AetherMarket asks [Universalis](https://universalis.app) for prices. It sends only world, data center or region names and item
+IDs, nothing about you.
+
+## Build it yourself (Windows)
+
+1. Install the **.NET 10 SDK** (x64) and launch the game with Dalamud (XIVLauncher) at least once.
+2. In the inner `AetherMarket` folder (the one with `AetherMarket.csproj`), run:
+   ```
+   dotnet build -c Debug
+   ```
+3. In game, add the full path to `AetherMarket\bin\Debug\AetherMarket.dll` under `/xlsettings` > **Experimental** >
+   **Dev Plugin Locations**. Turn off the installed version first, so you don't run both.
+
+## Support
+
+AetherMarket is free and every feature stays free. If you'd like to say thanks, you can leave a tip on
+[Buy Me a Coffee](https://buymeacoffee.com/seruthei) or support it monthly on
+[Patreon](https://www.patreon.com/seruthei).
+
+Several selling features were inspired by [AutoSeller](https://gitlab.com/grindless/ffxiv-autoseller). No AutoSeller code is
+used.
+
+This is an unofficial fan project, not affiliated with or endorsed by Square Enix.
+
+## License
+
+MIT; see [LICENSE](LICENSE).

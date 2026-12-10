@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace AetherMarket;
+
+public enum SellKind
+{
+    /// <summary>Put up new listings of it.</summary>
+    List,
+    /// <summary>Sell it to an NPC through a retainer.</summary>
+    Vendor,
+    /// <summary>A rule wants it sold, but something holds it back (the Blocked tab says what).</summary>
+    Wait,
+}
+
+/// <summary>What the sell rules want done with one item you carry.</summary>
+public sealed record SellAction(SellKind Kind, StockItem Item, int Quantity, int Lot, int NewListings, ulong Preferred,
+                                SellRule? Rule, CategoryRule? Category, string Why)
+{
+    public int Floor => Rule?.Floor ?? 0;
+    public int Ceiling => Rule?.Ceiling ?? 0;
+    public int Fixed => Rule?.Fixed ?? 0;
+}
+
+/// <summary>
+/// The sell rules, worked out: which items in your bags to list, how many lots, which to vendor and which wait (and why).
+/// No game calls here, so it can be tested; the run (Runner.Selling) carries it out.
+/// </summary>
+public static class SellPlan
+{
+    /// <summary>Runs have selling to do at all.</summary>
+    public static bool Any(Configuration cfg) =>
+        cfg.SellOnRuns && (cfg.SellList.Any(r => r.Active) || cfg.CategoryRules.Any(c => c.Active) || cfg.VendorJunk);
+
+    /// <summary>Listings of this item (this quality) up right now, over all retainers.</summary>
+    public static int ListingsUp(Configuration cfg, uint itemId, bool hq) =>
+        cfg.Listings.Values.Sum(list => list.Count(l => l.ItemId == itemId && l.IsHq == hq));
+
+    public static List<SellAction> Make(Configuration cfg, IReadOnlyList<StockItem> stock, Func<uint, Worth?> worth, Func<uint, int> seals)
+    {
+        var plan = new List<SellAction>();
+        foreach (var item in stock)
+        {
+            var rule = cfg.RuleFor(item.ItemId, item.Hq);
+            var cat = rule == null ? cfg.CategoryRules.FirstOrDefault(c => c.Active && c.Category == item.Category && c.Category != 0) : null;
+            bool vendorPick = cfg.VendorJunk && item.NpcPrice > 0 && (!cfg.VendorOnlyListed || cfg.VendorList.Contains(item.ItemId));
+            if (rule == null && cat == null && !vendorPick) continue;
+
+            SellAction Wait(string why) => new(SellKind.Wait, item, 0, 0, 0, 0, rule, cat, why);
+
+            if (cfg.NeverSell.Contains(item.ItemId)) { plan.Add(Wait("On your never-sell list")); continue; }
+            // Stock protection guards against the broad rules; an item you put on the sell list yourself is meant to go.
+            if (rule == null)
+            {
+                if (cfg.KeepCrafted && item.Crafted) { plan.Add(Wait("Kept: you crafted it (Stock protection)")); continue; }
+                if (cfg.KeepGearsetItems && item.InGearset) { plan.Add(Wait("Kept: it's in one of your gear sets")); continue; }
+                if (cfg.KeepGearSeals > 0 && item.IsGear && seals(item.ItemId) is var s && s >= cfg.KeepGearSeals)
+                {
+                    plan.Add(Wait($"Kept: worth {s:N0} GC seals (Stock protection)"));
+                    continue;
+                }
+            }
+            if (Stock.IsSaddlebag(item.Stacks[0].Container) && !cfg.SellFromSaddlebag) continue;
+
+            if (rule != null || cat != null)
+            {
+                if (!item.Marketable) { plan.Add(Wait("Can't be sold on the market board")); continue; }
+                int keep = rule?.Keep ?? cat!.Keep;
+                int available = item.Quantity - keep;
+                if (available <= 0) { plan.Add(Wait(keep > 0 ? $"Keeping {keep} (you have {item.Quantity})" : "None left")); continue; }
+                if (cat != null)
+                {
+                    var w = worth(item.ItemId)?.For(item.Hq);
+                    if (w == null) { plan.Add(Wait("Waiting for a price from Universalis")); continue; }
+                    if (w < cat.MinReference) continue;                         // not worth listing: not part of the category rule
+                }
+                int wantUp = Math.Clamp(rule?.ListingsUp ?? cat!.ListingsUp, 1, 20);
+                int up = ListingsUp(cfg, item.ItemId, item.Hq);
+                if (up >= wantUp) { plan.Add(Wait($"Already {up} listing{(up == 1 ? "" : "s")} up (you want {wantUp})")); continue; }
+                int lotSize = rule?.LotSize ?? cat!.LotSize;
+                int lot = Math.Min(available, Math.Min(item.StackSize, lotSize > 0 ? lotSize : 9999));
+                int lots = Math.Max(1, Math.Min(wantUp - up, available / Math.Max(1, lot)));
+                plan.Add(new SellAction(SellKind.List, item, Math.Min(available, lot * lots), lot, lots, rule?.PreferredRetainer ?? 0, rule, cat,
+                                        $"{lots} new listing{(lots == 1 ? "" : "s")} of {lot}"));
+                continue;
+            }
+
+            // Vendor junk.
+            if (!cfg.VendorOnlyListed && item.Marketable)
+            {
+                var w = worth(item.ItemId)?.For(item.Hq);
+                if (w == null) { plan.Add(Wait("Waiting for a price from Universalis before vendoring")); continue; }
+                if (w >= cfg.VendorUnder) continue;
+            }
+            plan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, null, null,
+                                    $"To the NPC for {item.NpcPrice * item.Quantity:N0} gil"));
+        }
+        return plan;
+    }
+
+    /// <summary>A new lot's price: your fixed price, else just under the lowest listing, kept within floor and ceiling.</summary>
+    public static (int? Price, string Basis) PriceNew(Configuration cfg, SellAction a, int? lowest, int? estimate)
+    {
+        if (a.Fixed > 0) return (a.Fixed, "your fixed price");
+        int? p; string basis;
+        if (lowest is int lo) { p = Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount)); basis = $"lowest is {lo:N0}"; }
+        else if (a.Ceiling > 0) { p = a.Ceiling; basis = "nobody else sells it: your ceiling"; }
+        else if (estimate is int e) { p = e; basis = "nobody else sells it: recent sales"; }
+        else return (null, "nobody else sells it and there are no recent sales to go by");
+        if (a.Ceiling > 0 && p > a.Ceiling) { p = a.Ceiling; basis += ", held at your ceiling"; }
+        if (a.Floor > 0 && p < a.Floor)
+        {
+            if (cfg.NewBelowFloor == BelowFloor.Keep) return (null, $"{basis}; {p:N0} is under your floor of {a.Floor:N0}, kept");
+            p = a.Floor;
+            basis += ", listed at your floor";
+        }
+        return (p, basis);
+    }
+
+    /// <summary>Your sell list's fixed price, floor and ceiling, applied on top of a reprice decision.</summary>
+    public static PriceDecision ApplyRule(Configuration cfg, uint itemId, bool hq, PriceDecision d)
+    {
+        if (itemId == 0 || cfg.RuleFor(itemId, hq) is not { } r) return d;
+        if (r.Fixed > 0)
+            return d.CurrentPrice == r.Fixed
+                ? d with { Verdict = Verdict.AlreadyCheapest, NewPrice = null, Reason = $"Fixed price of {r.Fixed:N0}" }
+                : d with { Verdict = Verdict.Undercut, NewPrice = r.Fixed, Reason = $"Set to your fixed price of {r.Fixed:N0}" };
+        var target = d.NewPrice;
+        if (r.Floor > 0 && target is int t && t < r.Floor)
+        {
+            if (!cfg.DropToFloor)
+                return d with { Verdict = Verdict.Flagged, NewPrice = null, Reason = $"{d.Reason}; {t:N0} is under your floor of {r.Floor:N0}" };
+            return d.CurrentPrice == r.Floor
+                ? d with { Verdict = Verdict.AlreadyCheapest, NewPrice = null, Reason = $"Market is under your floor; staying at {r.Floor:N0}" }
+                : d with { Verdict = Verdict.Undercut, NewPrice = r.Floor, Reason = $"Market is under your floor; down to the floor of {r.Floor:N0}" };
+        }
+        if (r.Ceiling > 0 && (target ?? d.CurrentPrice) > r.Ceiling)
+            return d with { Verdict = Verdict.Undercut, NewPrice = r.Ceiling, Reason = $"{d.Reason}; held at your ceiling of {r.Ceiling:N0}" };
+        return d;
+    }
+
+    private static string FloorKey(ulong retainer, uint itemId, bool hq) => $"{retainer}:{itemId}:{(hq ? 1 : 0)}";
+
+    /// <summary>Remembers since when an item's market has been under its floor (for returning it after a while).</summary>
+    public static void NoteFloor(Configuration cfg, ulong retainer, uint itemId, bool hq, int? lowest)
+    {
+        var key = FloorKey(retainer, itemId, hq);
+        bool under = cfg.RuleFor(itemId, hq) is { Floor: > 0 } r && lowest is int lo && lo < r.Floor;
+        if (under) { if (cfg.BelowFloorSince.TryAdd(key, DateTime.Now)) cfg.Save(); }
+        else if (cfg.BelowFloorSince.Remove(key)) cfg.Save();
+    }
+
+    /// <summary>The market has been under this listing's floor for longer than your return setting.</summary>
+    public static bool DueForReturn(Configuration cfg, ulong retainer, SavedListing l) =>
+        cfg.ReturnAfterDays > 0 && cfg.BelowFloorSince.TryGetValue(FloorKey(retainer, l.ItemId, l.IsHq), out var since) &&
+        DateTime.Now - since >= TimeSpan.FromDays(cfg.ReturnAfterDays);
+
+    public static void ForgetFloor(Configuration cfg, ulong retainer, uint itemId, bool hq) =>
+        cfg.BelowFloorSince.Remove(FloorKey(retainer, itemId, hq));
+}

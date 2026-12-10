@@ -1,0 +1,74 @@
+using System;
+using System.Collections.Generic;
+using Lumina.Excel.Sheets;
+
+namespace AetherMarket;
+
+/// <summary>Maps the item name shown in the price window to an item ID.</summary>
+public static class ItemLookup
+{
+    private static Dictionary<string, uint>? byName;
+    private static Dictionary<uint, string>? byId;
+
+    private static void Build()
+    {
+        byName = new(StringComparer.OrdinalIgnoreCase);
+        byId = new();
+        var sheet = Services.Data.GetExcelSheet<Item>();
+        foreach (var row in sheet)
+        {
+            var name = Clean(row.Name.ExtractText());
+            if (name.Length == 0) continue;
+            byName.TryAdd(name, row.RowId);
+            byId[row.RowId] = name;
+        }
+    }
+
+    public static uint IdFor(string name)
+    {
+        if (byName == null) Build();
+        return byName!.TryGetValue(Clean(name), out var id) ? id : 0;
+    }
+
+    /// <summary>
+    /// A name the game cut short ("Story-spinner's Headdre…"): the items whose names start with what's shown.
+    /// </summary>
+    public static List<uint> IdsStartingWith(string prefix)
+    {
+        if (byId == null) Build();
+        var res = new List<uint>();
+        if (prefix.Length < 3) return res;
+        foreach (var (id, name) in byId!)
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) res.Add(id);
+        return res;
+    }
+
+    /// <summary>
+    /// Item names as one plain line. The price window breaks long names over two lines,
+    /// so the text read from it can contain line breaks (and the game's soft hyphens).
+    /// </summary>
+    public static string Clean(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return "";
+        var sb = new System.Text.StringBuilder(name.Length);
+        bool space = false;
+        foreach (var c in name)
+        {
+            if (c == '­' || c == '​') continue;    // soft hyphen / zero-width space
+            if (char.IsWhiteSpace(c) || char.IsControl(c))
+            {
+                space = sb.Length > 0;
+                continue;
+            }
+            if (space) { sb.Append(' '); space = false; }
+            sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static string NameFor(uint id)
+    {
+        if (byId == null) Build();
+        return byId!.TryGetValue(id, out var n) ? n : $"Item #{id}";
+    }
+}
