@@ -167,7 +167,7 @@ public static class SettingsTab
             f.Toggle("Show stack and undercut controls on the sell list", c.ShowSellListOverlay, v => c.ShowSellListOverlay = v);
             if (c.ShowSellListOverlay)
             {
-                f.Number("Move right", c.SellListOverlayX, v => c.SellListOverlayX = v, -5000f, 5000f, "Position from the sell list's top left corner, in pixels. Below 0 moves it left.", 5f, sub: true);
+                f.Number("Move right", c.SellListOverlayX, v => c.SellListOverlayX = v, -5000f, 5000f, "Position from the sell list's top left corner, in pixels at 100% UI scale (it grows with the window). Below 0 moves it left.", 5f, sub: true);
                 f.Number("Move down", c.SellListOverlayY, v => c.SellListOverlayY = v, -5000f, 5000f, step: 5f, sub: true);
             }
         }, "For pricing by hand at the bell, instead of Marketbuddy. None of this runs during an AetherMarket run. Turn Marketbuddy's matching options off so they don't both act.");

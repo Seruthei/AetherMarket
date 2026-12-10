@@ -30,14 +30,30 @@ public sealed class SellListOverlay : Window
     public override bool DrawConditions() =>
         cfg.ShowSellListOverlay && !runner.Running && GameUi.AddonRect("RetainerSellList") != null;
 
+    /// <summary>Where the sell list was at the last draw. Null when it wasn't open.</summary>
+    private Vector2? shownAt;
+
     public override void PreDraw()
     {
         if (GameUi.AddonRect("RetainerSellList") is { } r)
         {
-            Position = r.Pos + new Vector2(cfg.SellListOverlayX, cfg.SellListOverlayY);
+            // The game puts a window on screen a frame after it has moved, so while you drag, its position now is one
+            // frame ahead of what you see. Drawn where it was last frame, the bar stays on it instead of trailing.
+            var at = shownAt ?? r.Pos;
+            shownAt = r.Pos;
+            // The offset is at 100% UI scale: grow it with the window, or a bigger window's title and border run into the bar.
+            Position = at + new Vector2(cfg.SellListOverlayX, cfg.SellListOverlayY) * GameUi.AddonScale("RetainerSellList");
             PositionCondition = ImGuiCond.Always;
         }
         Theme.Push();
+    }
+
+    public override void OnClose() => shownAt = null;
+
+    public override void Update()
+    {
+        // Not drawn (closed sell list, a run): start fresh next time, not from where it was back then.
+        if (!DrawConditions()) shownAt = null;
     }
 
     public override void PostDraw() => Theme.Pop();

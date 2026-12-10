@@ -68,6 +68,13 @@ public static unsafe class GameUi
                 new System.Numerics.Vector2(a->GetScaledWidth(true), a->GetScaledHeight(true)));
     }
 
+    /// <summary>How much bigger than 100% the game draws this window (its UI scale). 1 when it isn't open.</summary>
+    public static float AddonScale(string name)
+    {
+        var a = Get(name);
+        return a == null || a->Scale <= 0 ? 1f : a->Scale;
+    }
+
     public static void CloseAddon(string name)
     {
         var a = Get(name);
