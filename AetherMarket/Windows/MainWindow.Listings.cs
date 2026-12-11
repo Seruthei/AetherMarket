@@ -41,6 +41,16 @@ public sealed partial class MainWindow
                          runner.Running ? $"{runner.Elapsed.Elapsed:m\\:ss}" : last != null ? Board.Ago(last.Started) : "never",
                          Theme.Text, tileW);
 
+        Widgets.Search("##listsearch", ref listSearch, "Find a listing", Theme.Px(260));
+        var find = listSearch.Trim();
+        if (find.Length > 0)
+        {
+            int hits;
+            lock (runner.Board.Lock) hits = runner.Board.Sections.Sum(s => s.Rows.Count(ListingShown));
+            ImGui.SameLine(0, Theme.Px(12));
+            ImGui.AlignTextToFramePadding();
+            Widgets.Colored(hits == 0 ? "Nothing listed matches" : $"{hits} listing{(hits == 1 ? "" : "s")}", hits == 0 ? Theme.Amber : Theme.TextMuted);
+        }
         Widgets.Faint("Click any item to see who else is selling it and leave out listings you don't want to compete with.");
 
         retainerInfo = GameUi.GetRetainers().ToDictionary(r => r.Id);
@@ -58,9 +68,24 @@ public sealed partial class MainWindow
         }
     }
 
+    private string listSearch = "";
+
+    /// <summary>Whether a row is drawn: not a hidden sold one, and it matches what's typed in the search box.</summary>
+    private bool ListingShown(ListingRow r)
+    {
+        if (!cfg.ShowSoldRows && r.State == RowState.Gone) return false;
+        var find = listSearch.Trim();
+        if (find.Length == 0) return true;
+        foreach (var word in find.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            if (!r.Name.Contains(word, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
     private void DrawSection(Board board, int si, float width)
     {
         var s = board.Sections[si];
+        // Searching: a retainer with nothing that matches isn't shown at all.
+        if (listSearch.Trim().Length > 0 && !s.Rows.Any(ListingShown)) return;
         var dl = ImGui.GetWindowDrawList();
         float lh = ImGui.GetTextLineHeight();
 
@@ -155,7 +180,7 @@ public sealed partial class MainWindow
         if (s.State == SectionState.Skipped && s.Rows.Count == 0) return;
 
         foreach (var r in s.Rows)
-            if (cfg.ShowSoldRows || r.State != RowState.Gone)
+            if (ListingShown(r))
                 DrawRow(board, si, s, r, width);
     }
 

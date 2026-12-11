@@ -20,22 +20,15 @@ public sealed partial class MainWindow
     private void DrawSales(float width)
     {
         Widgets.PageTitle("Sales", "Every sale AetherMarket saw: sale notices, Sale History on runs, listings gone between visits, and Universalis.");
-        var today = Sales.Since(DateTime.Today);
-        var week = Sales.Since(DateTime.Today.AddDays(-6));
-        var month = Sales.Since(DateTime.Today.AddDays(-29));
-        float tile = (width - Theme.Px(16)) / 3f;
-        Widgets.StatTile("TODAY", $"{today.Net:N0} gil · {today.Listings} sale{(today.Listings == 1 ? "" : "s")}", Theme.Good, tile);
-        ImGui.SameLine(0, Theme.Px(8));
-        Widgets.StatTile("LAST 7 DAYS", $"{week.Net:N0} gil · {week.Listings}", Theme.Teal, tile);
-        ImGui.SameLine(0, Theme.Px(8));
-        Widgets.StatTile("LAST 30 DAYS", $"{month.Net:N0} gil · {month.Listings}", Theme.Accent, tile);
-        ImGui.Dummy(new Vector2(0, 4));
-
-        Widgets.BeginCard(width);
-        Widgets.CardTitle("Last 30 days", "Gil after the market fee, per day.", FontAwesomeIcon.ChartBar);
-        DrawSalesChart(Sales.PerDay(30), Widgets.CardInnerWidth, Theme.Px(110));
-        Widgets.EndCard();
-        ImGui.Dummy(new Vector2(0, 4));
+        // The charts: gil after the market fee, from every sale that counts. The range picked there is the list's too.
+        if (salesEarningsFor != Sales.Version)
+        {
+            salesEarningsFor = Sales.Version;
+            salesEarnings = Sales.Counted.Select(r => new Earning(r.At, r.Net, r.Name, r.ItemId, r.Hq, r.Retainer, ListedDays(r))).ToList();
+        }
+        salesBoard.Draw(salesEarnings, salesEarningsFor, width);
+        salesDays = salesBoard.Days > 0 ? salesBoard.Days : 36500;
+        Widgets.Space(2);
 
         DrawSalesHints(width);
 
@@ -45,10 +38,6 @@ public sealed partial class MainWindow
             if (Widgets.Button($"{label}##sa{t}", salesTab == t ? ButtonKind.Primary : ButtonKind.Ghost, small: true)) salesTab = t;
             ImGui.SameLine();
         }
-        ImGui.SameLine(0, 18);
-        int pick = salesDays switch { 7 => 0, 30 => 1, _ => 2 };
-        if (Widgets.Segmented("##sadays", ref pick, new[] { "7 days", "30 days", "All" }, Theme.Px(200)))
-            salesDays = pick switch { 0 => 7, 1 => 30, _ => 36500 };
         ImGui.SameLine(0, 18);
         if (Widgets.SmallButton("Export CSV"))
         {
@@ -78,22 +67,27 @@ public sealed partial class MainWindow
         Widgets.EndCard();
     }
 
-    private static void DrawSalesChart(long[] perDay, float width, float height)
+    private readonly EarningsBoard salesBoard = new() { Noun = "Gil earned", One = "sale", GroupTitle = "By retainer", GroupWord = "retainers", Days = 30 };
+    private List<Earning> salesEarnings = new();
+    private int salesEarningsFor = -1;
+
+    /// <summary>How long a sold listing was up, in days. Null when it wasn't seen going up.</summary>
+    private static double? ListedDays(SaleRecord r) => r.ListedSince is { } s && r.At > s ? (r.At - s).TotalDays : null;
+
+    private static string ListedSpan(double days) =>
+        days >= 1 ? $"{days:0.#} d" : days * 24 >= 1 ? $"{days * 24:0.#} h" : $"{Math.Max(1, days * 1440):0} min";
+
+    /// <summary>
+    /// What a retainer slot earned a day with these on it: the gil they sold for ÷ the days they were listed. Only
+    /// sales whose listing was seen going up count, and each counts as at least an hour, so a sale within minutes
+    /// doesn't read as millions a day.
+    /// </summary>
+    private static long? GilPerDay(IEnumerable<SaleRecord> rows)
     {
-        var dl = ImGui.GetWindowDrawList();
-        var p = ImGui.GetCursorScreenPos();
-        long max = Math.Max(1, perDay.Max());
-        float gap = 3, bar = (width - gap * (perDay.Length - 1)) / perDay.Length;
-        for (int i = 0; i < perDay.Length; i++)
-        {
-            float h = perDay[i] <= 0 ? 2 : Math.Max(3, height * perDay[i] / max);
-            var min = new Vector2(p.X + i * (bar + gap), p.Y + height - h);
-            var maxV = new Vector2(min.X + bar, p.Y + height);
-            bool hover = ImGui.IsMouseHoveringRect(new Vector2(min.X, p.Y), maxV);
-            dl.AddRectFilled(min, maxV, Theme.U32(perDay[i] <= 0 ? Theme.Alpha(Theme.TextFaint, 0.3f) : hover ? Theme.Good : Theme.Alpha(Theme.Good, 0.7f)), 2);
-            if (hover) Widgets.Tooltip($"{DateTime.Today.AddDays(i - perDay.Length + 1):ddd d MMM}: {perDay[i]:N0} gil");
-        }
-        ImGui.Dummy(new Vector2(width, height + 4));
+        double gil = 0, days = 0;
+        foreach (var r in rows)
+            if (ListedDays(r) is double d) { gil += r.Net; days += Math.Max(d, 1 / 24.0); }
+        return days > 0 ? (long)(gil / days) : null;
     }
 
     /// <summary>Things worth knowing: what sold within hours (could go up), and what has sat a week.</summary>
@@ -113,7 +107,9 @@ public sealed partial class MainWindow
     }
 
     /// <summary>One line of the Items, Retainers or Characters list: everything sold under one name.</summary>
-    private readonly record struct SaleGroup(string Name, uint ItemId, bool Hq, long Net, int Count, long Units);
+    /// <param name="Listed">Average days a listing was up before it sold, where that's known.</param>
+    /// <param name="PerDay">Gil a retainer slot earned a day with these on it, where that's known.</param>
+    private readonly record struct SaleGroup(string Name, uint ItemId, bool Hq, long Net, int Count, long Units, double? Listed, long? PerDay);
 
     private static readonly DataTable<SaleGroup> GroupTable = new()
     {
@@ -128,13 +124,22 @@ public sealed partial class MainWindow
             new("Gil", g => $"{g.Net:N0}", _ => Theme.Good) { Weight = 1f, Right = true, SortBy = g => g.Net, Tip = "After the market fee." },
             new("Sales", g => $"{g.Count}", _ => Theme.TextMuted) { Weight = 0.7f, Right = true, SortBy = g => g.Count },
             new("Units", g => $"{g.Units:N0}", _ => Theme.TextMuted) { Weight = 0.7f, Right = true, SortBy = g => g.Units },
+            new("Listed for", g => g.Listed is double d ? ListedSpan(d) : "–", g => g.Listed is > 7 ? Theme.Amber : Theme.TextMuted)
+                { Weight = 0.9f, Right = true, SortBy = g => g.Listed, Tip = "How long a listing was up before it sold, on average. Only listings AetherMarket saw going up." },
+            new("Gil / day", g => g.PerDay is long p ? $"{p:N0}" : "–", g => g.PerDay is null ? Theme.TextFaint : Theme.Teal)
+                { Weight = 1f, Right = true, SortBy = g => g.PerDay, Tip = "What a retainer slot earned a day with this on it: the gil it sold for ÷ the days it was listed. High means it's worth a slot." },
         },
     };
 
     private static void SalesGroups(IEnumerable<(string Key, uint Id, bool Hq, List<SaleRecord> Rows)> groups)
     {
         // Most gil first, unless a heading is clicked.
-        var list = groups.Select(g => new SaleGroup(g.Key, g.Id, g.Hq, g.Rows.Sum(r => (long)r.Net), g.Rows.Count, g.Rows.Sum(r => (long)r.Quantity)))
+        var list = groups.Select(g =>
+                         {
+                             var known = g.Rows.Select(ListedDays).Where(d => d != null).Select(d => d!.Value).ToList();
+                             return new SaleGroup(g.Key, g.Id, g.Hq, g.Rows.Sum(r => (long)r.Net), g.Rows.Count, g.Rows.Sum(r => (long)r.Quantity),
+                                                  known.Count > 0 ? known.Average() : null, GilPerDay(g.Rows));
+                         })
                          .OrderByDescending(g => g.Net).Take(200).ToList();
         if (list.Count == 0) { Widgets.Muted("No sales in this time."); return; }
         GroupTable.Draw(list);
@@ -165,6 +170,10 @@ public sealed partial class MainWindow
                 }
             }) { Weight = 3f, SortBy = r => r.Name },
             new("Gil", r => $"{r.Net:N0}", r => Theme.Alpha(Theme.Good, SaleFade(r))) { Weight = 1f, Right = true, SortBy = r => r.Net },
+            new("Listed for", r => ListedDays(r) is double d ? ListedSpan(d) : "–", r => Theme.Alpha(Theme.TextMuted, SaleFade(r)))
+                { Weight = 0.9f, Right = true, SortBy = r => ListedDays(r), Tip = "How long it was up before it sold, if AetherMarket saw it going up." },
+            new("Gil / day", r => GilPerDay(new[] { r }) is long p ? $"{p:N0}" : "–", r => Theme.Alpha(Theme.Teal, SaleFade(r)))
+                { Weight = 1f, Right = true, SortBy = r => GilPerDay(new[] { r }), Tip = "The gil it sold for ÷ the days it was listed: what the retainer slot earned a day." },
             new("Retainer", r => r.Retainer, r => Theme.Alpha(Theme.TextMuted, SaleFade(r))) { Weight = 1.2f, SortBy = r => r.Retainer },
             new("Seen by", SaleSeenBy, r => Theme.Alpha(Theme.TextFaint, SaleFade(r))) { Weight = 1f, SortBy = SaleSeenBy },
         },
