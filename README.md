@@ -35,6 +35,24 @@ The Sell page shows what the next run lists, and about what for, before anything
 
 ![The Sell page: new listings for the next run, what each item is worth, and one item going to the NPC](images/sell.png)
 
+### Watch the gil come in
+
+The Sales page charts every sale: your total against the time before, a running total, a bar for each day, and which
+retainer earned what. Pick a week, a month or all of it, and hold the mouse over a chart for the exact figures:
+
+![The Sales page: gil earned over 30 days, the average per day, a running total chart, a bar for each day and a ring showing each retainer's share](images/sales.png)
+
+Further down are your best earners, how fast things sell, and the days and hours they sell at:
+
+![Best earners ranked by gil, a chart of how long things took to sell, and a grid of sales by weekday and hour](images/sales-more.png)
+
+### Know what's worth a retainer slot
+
+Each item shows how long it was listed before it sold and its **gil per day**: the gil it sold for divided by the days
+it took up a slot. A cheap item that sells in hours can beat an expensive one that sits for a week:
+
+![The Sales list: each item's gil, sales, units, how long it was listed and its gil per day](images/sales-items.png)
+
 ### Seventeen ways to make gil
 
 **Make gil** looks at prices on your world and around you, and ranks what's worth doing:
