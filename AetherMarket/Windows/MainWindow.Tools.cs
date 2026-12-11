@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -45,9 +46,18 @@ public sealed partial class MainWindow
     private string consoleFilter = "";
     private int consoleSeen = -1;
 
+    private int consoleView;
+    private List<RunLog.Day>? keptDays;
+    private DateTime keptDaysAt;
+
     private void DrawConsole(float width)
     {
-        Widgets.PageTitle("Console", "Everything the run, errands, autopilot and sales ledger said, newest at the bottom.");
+        Widgets.PageTitle("Console", consoleView == 0
+            ? "Everything the run, errands, autopilot and sales ledger said, newest at the bottom."
+            : $"Each day of the last {RunLog.Days}, kept on your PC. Copy a day to share it when something went wrong.");
+        Widgets.Segmented("##consoleview", ref consoleView, ["Now", $"Last {RunLog.Days} days"]);
+        Widgets.Space(4);
+        if (consoleView == 1) { DrawKeptDays(width); return; }
         Widgets.BeginCard(width);
         Widgets.Search("##console", ref consoleFilter, "Filter", Theme.Px(240));
         ImGui.SameLine();
@@ -69,6 +79,38 @@ public sealed partial class MainWindow
             if (consoleSeen != RunLog.Version) { consoleSeen = RunLog.Version; ImGui.SetScrollHereY(1); }
         }
         ImGui.EndChild();
+        Widgets.EndCard();
+    }
+
+    /// <summary>The kept days, newest first, each with a button to copy it.</summary>
+    private void DrawKeptDays(float width)
+    {
+        if (keptDays == null || (DateTime.Now - keptDaysAt).TotalSeconds > 5) { keptDays = RunLog.All(); keptDaysAt = DateTime.Now; }
+        if (keptDays.Count == 0)
+        {
+            Widgets.Empty(width, FontAwesomeIcon.List, "Nothing kept yet", $"Each day's Console log shows up here and stays for {RunLog.Days} days.");
+            return;
+        }
+        Widgets.BeginCard(width);
+        foreach (var d in keptDays)
+        {
+            string when = d.Date == DateTime.Today ? "Today" : d.Date == DateTime.Today.AddDays(-1) ? "Yesterday" : d.Date.ToString("dddd, MMM d");
+            ImGui.AlignTextToFramePadding();
+            Widgets.Colored(when, Theme.Text);
+            ImGui.SameLine();
+            Widgets.Colored(d.Size >= 1_000_000 ? $"{d.Size / 1_000_000.0:0.0} MB" : $"{Math.Max(1, d.Size / 1000)} KB", Theme.TextFaint);
+            float bw = Widgets.ButtonWidth("Copy", small: true, icon: FontAwesomeIcon.Copy);
+            ImGui.SameLine(Widgets.CardInnerWidth - bw);
+            if (Widgets.Button($"Copy##day{d.Date:yyyyMMdd}", ButtonKind.Secondary, small: true, icon: FontAwesomeIcon.Copy) && RunLog.Read(d) is { } text)
+            {
+                ImGui.SetClipboardText(text);
+                Toasts.Show("Log copied. Paste it with Ctrl+V");
+            }
+            Widgets.Tip("Copies the whole day. Your character, retainers, home world and Windows user are already taken out.");
+        }
+        Widgets.Space(6);
+        if (Widgets.SmallButton("Open the folder", ButtonKind.Ghost)) RunLog.ShowFolder();
+        Widgets.Tip("Where the days are kept, to attach a file instead of pasting it.");
         Widgets.EndCard();
     }
 }

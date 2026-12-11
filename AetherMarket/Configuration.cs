@@ -182,6 +182,11 @@ public partial class Configuration : IPluginConfiguration
     /// on a market board, or by Universalis) and showed you as the cheapest. 0 = always ask.
     /// </summary>
     public int SkipFreshMinutes { get; set; } = 15;
+    /// <summary>
+    /// How many price checks in a row must come back empty before believing nobody else sells an item. 1 is quickest;
+    /// more guards against a throttled server sending an empty page that only looks like "no sellers".
+    /// </summary>
+    public int EmptyChecks { get; set; } = 2;
     /// <summary>How long to wait for more listing pages after the first arrives.</summary>
     public int ListingSettleMs { get; set; } = 250;
     public int StepTimeoutMs { get; set; } = 5000;

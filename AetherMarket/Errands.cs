@@ -570,7 +570,7 @@ public sealed class Errands : IDisposable
     public static SavedBell? BellHere()
     {
         var b = NearestBell(5f);
-        if (b == null) return null;
+        if (b == null) { LogNearbyObjects("Save this bell found no bell"); return null; }
         var t = Services.ClientState.TerritoryType;
         var place = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.TerritoryType>().GetRowOrDefault(t)?.PlaceName.ValueNullable?.Name.ExtractText() ?? $"area {t}";
         return new SavedBell { Territory = t, X = b.Position.X, Y = b.Position.Y, Z = b.Position.Z, Place = place, World = WorldName(true) };
@@ -581,6 +581,8 @@ public sealed class Errands : IDisposable
     {
         if (GameUi.IsReady("RetainerList")) return;
         setStatus("Walking to a summoning bell");
+        // Just after a teleport the room's objects can take a moment to appear.
+        await WaitFor(() => NearestBell(90f) != null, ct, 5000);
         var bell = NearestBell(90f);
         if (bell == null && BoardSpots.TryGetValue(Services.ClientState.TerritoryType, out var spots))
         {
@@ -591,7 +593,11 @@ public sealed class Errands : IDisposable
             Ipc.NavStop();
             bell = NearestBell(90f);
         }
-        if (bell == null) throw new TripFail("No summoning bell nearby");
+        if (bell == null)
+        {
+            LogNearbyObjects("No summoning bell found");
+            throw new TripFail("No summoning bell nearby");
+        }
 
         if (NearestBell(2.5f) == null)
         {
@@ -607,7 +613,11 @@ public sealed class Errands : IDisposable
             }, ct, 120_000, settleMs: 200);
             Ipc.NavStop();
         }
-        if (NearestBell(4f) == null) throw new TripFail("Couldn't get close enough to the summoning bell");
+        if (NearestBell(4f) == null)
+        {
+            LogNearbyObjects("Couldn't reach the summoning bell");
+            throw new TripFail("Couldn't get close enough to the summoning bell");
+        }
 
         await WaitFor(() => !Ipc.NavMoving() && !Services.Condition[ConditionFlag.Jumping], ct, 5000, settleMs: 400);
         for (int attempt = 1; attempt <= 4 && !GameUi.IsOpen("RetainerList"); attempt++)
@@ -668,13 +678,51 @@ public sealed class Errands : IDisposable
     // ------------------------------------------------------------------ helpers
 
     private static Dalamud.Game.ClientState.Objects.Types.IGameObject? NearestBoard(float within) => Nearest(BoardIds, within);
-    public static Dalamud.Game.ClientState.Objects.Types.IGameObject? NearestBell(float within) => Nearest(BellIds, within);
+    public static Dalamud.Game.ClientState.Objects.Types.IGameObject? NearestBell(float within) => Nearest(BellIds, within, bell: true);
 
-    private static Dalamud.Game.ClientState.Objects.Types.IGameObject? Nearest(HashSet<uint> ids, float within)
+    /// <summary>
+    /// The game's name for a summoning bell, in your client's language. Bells placed in houses, apartments and FC
+    /// rooms are furniture with an ID of their own, so they're found by this name too.
+    /// </summary>
+    private static string BellName => bellName ??=
+        Services.Data.GetExcelSheet<Lumina.Excel.Sheets.EObjName>().GetRowOrDefault(2_000_401)?.Singular.ExtractText() ?? "";
+    private static string? bellName;
+
+    private static bool IsBell(Dalamud.Game.ClientState.Objects.Types.IGameObject o) =>
+        BellIds.Contains(o.BaseId) ||
+        (BellName.Length > 0 && o.ObjectKind is Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj
+                                             or Dalamud.Game.ClientState.Objects.Enums.ObjectKind.HousingEventObject &&
+         string.Equals(o.Name.TextValue, BellName, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// For the Console log when no bell is found: where you are, and the objects you could interact with close by
+    /// (their kind, ID, name, distance, and whether they can be targeted), so a bell with an ID or name it doesn't know
+    /// shows up in the log.
+    /// </summary>
+    private static void LogNearbyObjects(string why)
+    {
+        try
+        {
+            var me = Services.ObjectTable.LocalPlayer;
+            if (me == null) return;
+            var near = Services.ObjectTable
+                .Where(o => o != null && o.ObjectKind is Dalamud.Game.ClientState.Objects.Enums.ObjectKind.EventObj
+                                                       or Dalamud.Game.ClientState.Objects.Enums.ObjectKind.HousingEventObject)
+                .Select(o => (O: o, D: Vector3.Distance(o.Position, me.Position)))
+                .Where(x => x.D <= 40).OrderBy(x => x.D).Take(12)
+                .Select(x => $"{x.O.ObjectKind} {x.O.BaseId} \"{x.O.Name.TextValue}\" {x.D:0.0}y{(x.O.IsTargetable ? "" : " untargetable")}")
+                .ToList();
+            RunLog.Add("Errand", $"{why} in area {Services.ClientState.TerritoryType} (bell name \"{BellName}\"). " +
+                                 (near.Count == 0 ? "Nothing to interact with within 40 yalms." : "Close by: " + string.Join("; ", near)));
+        }
+        catch (Exception ex) { Services.Log.Debug($"Listing nearby objects failed: {ex.Message}"); }
+    }
+
+    private static Dalamud.Game.ClientState.Objects.Types.IGameObject? Nearest(HashSet<uint> ids, float within, bool bell = false)
     {
         var me = Services.ObjectTable.LocalPlayer;
         if (me == null) return null;
-        return Services.ObjectTable.Where(o => o != null && ids.Contains(o.BaseId) && o.IsTargetable)
+        return Services.ObjectTable.Where(o => o != null && o.IsTargetable && (bell ? IsBell(o) : ids.Contains(o.BaseId)))
                                    .Select(o => (O: o, D: Vector3.Distance(o.Position, me.Position)))
                                    .Where(x => x.D <= within).OrderBy(x => x.D).Select(x => x.O).FirstOrDefault();
     }

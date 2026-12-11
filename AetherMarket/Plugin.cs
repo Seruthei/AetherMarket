@@ -127,6 +127,7 @@ public sealed class Plugin : IDalamudPlugin
         Updates.Start(pi, "https://raw.githubusercontent.com/Seruthei/AetherMarket/main/repo.json", Services.Chat, Services.Notifications,
                       Services.Framework, Services.Log, "Wait for a run to end first: updating reloads the plugin.");
         pi.UiBuilder.OpenConfigUi += () => main.IsOpen = true;
+        RunLog.Open();
     }
 
     /// <summary>
@@ -379,6 +380,7 @@ public sealed class Plugin : IDalamudPlugin
         Services.PluginInterface.UiBuilder.Draw -= DrawRetainerNotes;
         windows.RemoveAllWindows();
         Updates.Stop();
+        RunLog.Close();
         Fonts.Dispose();
         ECommonsMain.Dispose();
     }

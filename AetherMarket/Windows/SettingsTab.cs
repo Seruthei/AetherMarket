@@ -78,6 +78,10 @@ public static class SettingsTab
         f.Section("Runs", FontAwesomeIcon.Play, () =>
         {
             f.Number("Max reprices per run", c.MaxRepricesPerRun, v => c.MaxRepricesPerRun = v, 1, 100_000);
+            f.Number("Checks before \"no other sellers\"", c.EmptyChecks, v => c.EmptyChecks = v, 1, 5,
+                     "When a price check comes back with no listings, how many checks in a row must say the same before AetherMarket believes nobody else sells it.\n" +
+                     "1: quickest, but a busy server can send an empty page that only looks like no sellers, and the item would be priced as if it had none.\n" +
+                     "2 (the default) or more: a little slower for those items, and surer. Each extra check costs about 2 to 3 seconds.");
             f.Number("Don't ask again within (minutes)", c.SkipFreshMinutes, v => c.SkipFreshMinutes = v, 0, 240,
                      "What makes a run slow is the game's server: it only answers a price check every 2 to 3 seconds. So a full run leaves out the checks it doesn't need.\n" +
                      "If an item's listings were seen within this many minutes (by a run, by you on a market board, or by Universalis) and you were the cheapest, " +

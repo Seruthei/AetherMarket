@@ -18,9 +18,9 @@ public sealed partial class Runner
         // An empty listing result is not trusted on the first try: when the server throttles
         // Compare Prices it can still deliver an empty page (with the "please wait" text showing
         // a moment later), which used to read as "nobody else is selling this".
-        bool emptyOnce = false;
+        int empties = 0, needed = Math.Clamp(cfg.EmptyChecks, 1, 5);
         int silent = 0;
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < Math.Max(4, needed + 2); attempt++)
         {
             // Respect the server's request rate; back off if it threw us out.
             if (sinceMarketRequest.IsRunning && sinceMarketRequest.ElapsedMilliseconds < marketGap)
@@ -67,12 +67,11 @@ public sealed partial class Runner
                         if (snap.Offers.Count == 0)
                         {
                             // An empty page has no item ID, so it may be a throttle or leftover reply.
-                            // Only believe "nobody sells this" if the server also sent this item's
-                            // sale history, and a second request says the same.
+                            // Only believe "nobody sells this" once that many requests in a row said so (Settings → Runs).
                             // (Items you've marked as having no other sellers skip this: empty is the expected answer.)
-                            if (acceptEmpty) { }
-                            else if (!capture.HasHistory) suspicious = true;
-                            else if (!emptyOnce) { emptyOnce = true; suspicious = true; }
+                            // It used to ask up to four times, and never believed it at all for an item with no
+                            // sale history, so being the only seller meant a long wait and then nothing listed.
+                            if (!acceptEmpty && ++empties < needed) suspicious = true;
                         }
                     }
                 }
@@ -106,9 +105,9 @@ public sealed partial class Runner
             // answering for 20 to 30 seconds. Asking again straight away fails again, and so does the next item, and
             // the one after (six in a row once). So the pace stays as it is and the run sits it out.
             bool nothing = !throttled && !got;
-            marketGap = throttled
-                ? Math.Min(6000, Math.Max(marketGap * 2, 1500))
-                : Math.Max(marketGap, 1500); // empty or silent: re-ask after a calmer gap
+            marketGap = throttled ? Math.Min(6000, Math.Max(marketGap * 2, 1500))
+                      : nothing ? Math.Max(marketGap, 1500) // silent: re-ask after a calmer gap
+                      : marketGap;                          // an empty page: re-ask at the usual pace
             Services.Log.Warning($"{(throttled ? "Throttled" : got ? (capture.HasHistory ? "Empty listings, asking again" : "Empty listings and no sale history, asking again") : "No market data")} (attempt {attempt + 1}); gap now {marketGap}ms");
             await WaitFor(() => !GameUi.IsOpen("ItemSearchResult") && GameUi.IsReady("RetainerSell"), ct);
             if (!nothing) { silent = 0; continue; }
