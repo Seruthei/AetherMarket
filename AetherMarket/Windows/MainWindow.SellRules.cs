@@ -33,20 +33,18 @@ public sealed partial class MainWindow
         // ---- sell list
         Widgets.BeginCard(width, Theme.Good);
         Widgets.CardTitle("Sell list", "Items to keep listed. Floor and ceiling bound every price (new lots and reprices); a fixed price ignores the market.", FontAwesomeIcon.ListUl);
-        Widgets.Search("##additem", ref addItem, "Add an item by name", Theme.Px(260));
-        ImGui.SameLine();
-        if (Widgets.SmallButton("Add") && addItem.Trim().Length > 0)
+        if (Widgets.ItemPicker("##additem", ref addItem, out var picked, "Add an item: type part of its name", Theme.Px(320), ItemLookup.Marketable))
         {
-            var id = ItemLookup.IdFor(addItem.Trim());
-            if (id == 0) rulesNote = $"No item called \"{addItem.Trim()}\".";
-            else if (cfg.SellList.Any(r => r.ItemId == id)) rulesNote = "It's on the list already.";
-            else { cfg.SellList.Add(new SellRule { ItemId = id, Name = ItemLookup.NameFor(id) }); cfg.Save(); addItem = ""; rulesNote = ""; }
+            if (cfg.SellList.Any(r => r.ItemId == picked)) rulesNote = $"{ItemLookup.NameFor(picked)} is on the list already.";
+            else { cfg.SellList.Add(new SellRule { ItemId = picked, Name = ItemLookup.NameFor(picked) }); cfg.Save(); rulesNote = ""; }
         }
-        if (rulesNote.Length > 0) { ImGui.SameLine(); Widgets.Colored(rulesNote, Theme.Amber); }
+        if (rulesNote.Length > 0) Widgets.Colored(rulesNote, Theme.Amber);
 
         if (cfg.SellList.Count == 0) Widgets.Muted("Nothing on it yet. Add items here, or from the Sell page's Bags tab.");
         else
         {
+            if (Widgets.SmallButton(showRuleHelp ? "Hide what the columns mean" : "What do the columns mean?", ButtonKind.Ghost)) showRuleHelp = !showRuleHelp;
+            if (showRuleHelp) DrawRuleHelp();
             (sellListTable ??= SellListTable()).Draw(cfg.SellList);
             if (sellListRemove != null) { cfg.SellList.Remove(sellListRemove); sellListRemove = null; cfg.Save(); }
         }
@@ -79,15 +77,19 @@ public sealed partial class MainWindow
             ImGui.SameLine(Theme.Px(240));
             int min = c.MinReference, lot = c.LotSize, keep = c.Keep, up = c.ListingsUp, floor = c.FloorPercent;
             if (Widgets.NumberField("worth at least", ref min, 0, 999_999_999, Theme.Px(90))) { c.MinReference = min; cfg.Save(); }
+            Widgets.Tip("Only items in this category that usually sell for at least this many gil (going by Universalis) get listed. Cheaper ones are left alone.");
             ImGui.SameLine();
             if (Widgets.NumberField("floor %", ref floor, 0, 100, Theme.Px(50))) { c.FloorPercent = floor; cfg.Save(); }
             Widgets.Tip($"A new lot stays in your bags when it would go under this % of what the item usually sells for. 0 = the guards' setting ({(cfg.GuardsEnabled ? $"{cfg.FloorPercent}%" : "off")}).");
             ImGui.SameLine();
             if (Widgets.NumberField("lot", ref lot, 0, 9999, Theme.Px(50))) { c.LotSize = lot; cfg.Save(); }
+            Widgets.Tip(HelpFor("Lot"));
             ImGui.SameLine();
             if (Widgets.NumberField("keep", ref keep, 0, 99_999, Theme.Px(50))) { c.Keep = keep; cfg.Save(); }
+            Widgets.Tip(HelpFor("Keep"));
             ImGui.SameLine();
             if (Widgets.NumberField("up", ref up, 1, 20, Theme.Px(40))) { c.ListingsUp = up; cfg.Save(); }
+            Widgets.Tip(HelpFor("Up") + " Counted per item in the category.");
             ImGui.SameLine();
             if (Widgets.IconButton("##del", FontAwesomeIcon.Times, "Remove", Theme.Red)) dropCat = c;
             ImGui.PopID();
@@ -165,6 +167,36 @@ public sealed partial class MainWindow
 
     private DataTable<SellRule>? sellListTable;
     private SellRule? sellListRemove;
+    private bool showRuleHelp;
+
+    // What each column of the sell list does, in the order they appear. Also the columns' hover tips.
+    private static readonly (string Name, string What)[] RuleHelp =
+    {
+        ("On", "Switches this item's rule on or off without taking it off the list."),
+        ("Item", "The box under the name picks the retainer that gets new listings of it first. \"Any retainer\" uses whichever has a free slot."),
+        ("Quality", "Which copies the rule sells: Both, only NQ, or only HQ."),
+        ("Floor", "The lowest price it will ever list or reprice to. If the market goes lower, yours stays at the floor. 0 = no floor."),
+        ("Ceiling", "The highest price it will ever list at or raise to, even when the market is higher. 0 = no ceiling."),
+        ("Fixed", "Always list at exactly this price: no undercutting, and the market, floor and ceiling are ignored. 0 = follow the market."),
+        ("Lot", "How many go in each listing. 0 = a full stack (as many as stack together, for example 999). Set 1 to sell them one at a time."),
+        ("Keep", "How many stay in your bags. Only what you have above this gets listed."),
+        ("Up", "How many listings of it to keep on the market at once, counting all your retainers (1 to 20). Each run tops it back up. Example: Lot 0 and Up 5 = five full stacks."),
+    };
+
+    private void DrawRuleHelp()
+    {
+        float nameW = Theme.Px(70);
+        foreach (var (name, what) in RuleHelp)
+        {
+            ImGui.AlignTextToFramePadding();
+            Widgets.Colored(name, Theme.Text);
+            ImGui.SameLine(nameW);
+            Widgets.Muted(what);
+        }
+        ImGui.Dummy(new Vector2(0, Theme.Px(4)));
+    }
+
+    private static string HelpFor(string column) => Array.Find(RuleHelp, h => h.Name == column).What ?? "";
 
     /// <summary>The sell list, edited in place: every cell but the name is a control.</summary>
     private DataTable<SellRule> SellListTable()
@@ -185,7 +217,7 @@ public sealed partial class MainWindow
                 {
                     bool on = r.Active;
                     if (Widgets.Toggle("##on", ref on)) { r.Active = on; cfg.Save(); }
-                }) { Fixed = 48, SortBy = r => r.Active },
+                }) { Fixed = 48, SortBy = r => r.Active, Tip = HelpFor("On") },
                 new("Item", r =>
                 {
                     GameIcon.Item(r.ItemId);
@@ -199,18 +231,18 @@ public sealed partial class MainWindow
                             if (ImGui.Selectable(name, r.PreferredRetainer == id)) { r.PreferredRetainer = id; cfg.Save(); }
                         ImGui.EndCombo();
                     }
-                }) { Weight = 2.4f, SortBy = r => r.Name, Tip = "The retainer under the name is where new lots go first." },
+                }) { Weight = 2.4f, SortBy = r => r.Name, Tip = HelpFor("Item") },
                 new("Quality", r =>
                 {
                     int q = (int)r.Quality;
                     if (Widgets.Select("##q", ref q, new[] { "Both", "NQ", "HQ" }, Theme.Px(70))) { r.Quality = (QualityPick)q; cfg.Save(); }
-                }) { Weight = 1f },
-                Num("Floor", "Never below this. 0 = none.", r => r.Floor, (r, v) => r.Floor = v, 0, 999_999_999),
-                Num("Ceiling", "Never above this. 0 = none.", r => r.Ceiling, (r, v) => r.Ceiling = v, 0, 999_999_999),
-                Num("Fixed", "Always this price. 0 = follow the market.", r => r.Fixed, (r, v) => r.Fixed = v, 0, 999_999_999),
-                Num("Lot", "Items per listing. 0 = the whole stack.", r => r.LotSize, (r, v) => r.LotSize = v, 0, 9999),
-                Num("Keep", "Left in your bags.", r => r.Keep, (r, v) => r.Keep = v, 0, 99_999),
-                Num("Up", "Listings to keep up at once (1 to 20).", r => r.ListingsUp, (r, v) => r.ListingsUp = v, 1, 20),
+                }) { Weight = 1f, Tip = HelpFor("Quality") },
+                Num("Floor", HelpFor("Floor"), r => r.Floor, (r, v) => r.Floor = v, 0, 999_999_999),
+                Num("Ceiling", HelpFor("Ceiling"), r => r.Ceiling, (r, v) => r.Ceiling = v, 0, 999_999_999),
+                Num("Fixed", HelpFor("Fixed"), r => r.Fixed, (r, v) => r.Fixed = v, 0, 999_999_999),
+                Num("Lot", HelpFor("Lot"), r => r.LotSize, (r, v) => r.LotSize = v, 0, 9999),
+                Num("Keep", HelpFor("Keep"), r => r.Keep, (r, v) => r.Keep = v, 0, 99_999),
+                Num("Up", HelpFor("Up"), r => r.ListingsUp, (r, v) => r.ListingsUp = v, 1, 20),
                 new("", r =>
                 {
                     if (Widgets.IconButton("##del", FontAwesomeIcon.Times, "Take it off the sell list", Theme.Red)) sellListRemove = r;

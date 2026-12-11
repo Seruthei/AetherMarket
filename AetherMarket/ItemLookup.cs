@@ -9,11 +9,13 @@ public static class ItemLookup
 {
     private static Dictionary<string, uint>? byName;
     private static Dictionary<uint, string>? byId;
+    private static HashSet<uint>? marketable;
 
     private static void Build()
     {
         byName = new(StringComparer.OrdinalIgnoreCase);
         byId = new();
+        marketable = new();
         var sheet = Services.Data.GetExcelSheet<Item>();
         foreach (var row in sheet)
         {
@@ -21,7 +23,15 @@ public static class ItemLookup
             if (name.Length == 0) continue;
             byName.TryAdd(name, row.RowId);
             byId[row.RowId] = name;
+            if (row.ItemSearchCategory.RowId != 0 && !row.IsUntradable) marketable.Add(row.RowId);
         }
+    }
+
+    /// <summary>The item can be put up on the market board.</summary>
+    public static bool Marketable(uint id)
+    {
+        if (marketable == null) Build();
+        return marketable!.Contains(id);
     }
 
     public static uint IdFor(string name)
