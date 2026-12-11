@@ -25,9 +25,28 @@ gathering, venturing or buying on your world, and the **GC seals** page finds ch
 - **Low spending limits.** Anything that buys by itself starts at 10,000 gil per purchase and 50,000 per trip, so it can't burn
   through your gil.
 
+## A look inside
+
+The pictures use made-up prices and retainers. The items, icons and recipes are the game's own.
+
+### See it before it happens
+
 The Sell page shows what the next run lists, and about what for, before anything happens:
 
 ![The Sell page: new listings for the next run, what each item is worth, and one item going to the NPC](images/sell.png)
+
+### Seventeen ways to make gil
+
+**Make gil** looks at prices on your world and around you, and ranks what's worth doing:
+
+![The Make gil page: tiles for crafting, gathering, map gathering, monster drops, retainer ventures, crafting leves, vendor buys, coffers, desynthesis, the Doman Enclave, treasure maps and stack splitting](images/make-gil.png)
+
+### Every number, shown
+
+Crafting counts each material at wherever it's cheapest: an NPC, your world, or another world when the trip saves enough.
+Open a row to see what to buy where:
+
+![Crafting results: profit, return, costs, sale price, sales a day and level for each recipe, with the best one open to show each material, its price and its world](images/crafting.png)
 
 ## What you need
 
