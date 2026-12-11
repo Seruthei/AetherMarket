@@ -75,6 +75,12 @@ public static class SellPlan
                     if (w == null) { plan.Add(Wait("Waiting for a price from Universalis")); continue; }
                     if (w < cat.MinReference) continue;                         // not worth listing: not part of the category rule
                 }
+                // Too cheap to be worth a market slot: to the NPC instead. Not with a fixed price or a Keep of your own.
+                if (keep == 0 && rule?.Fixed is not > 0 && TooCheap(cfg, worth(item.ItemId)?.For(item.Hq), item.NpcPrice, out var cheap))
+                {
+                    plan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, rule, cat, cheap));
+                    continue;
+                }
                 int wantUp = Math.Clamp(rule?.ListingsUp ?? cat!.ListingsUp, 1, 20);
                 int up = ListingsUp(cfg, item.ItemId, item.Hq);
                 if (up >= wantUp) { plan.Add(Wait($"Already {up} listing{(up == 1 ? "" : "s")} up (you want {wantUp})")); continue; }
@@ -201,6 +207,37 @@ public static class SellPlan
                 ? d with { Verdict = Verdict.AlreadyCheapest, NewPrice = null, Reason = $"Staying at your ceiling of {r.Ceiling:N0}" }
                 : d with { Verdict = Verdict.Undercut, NewPrice = r.Ceiling, Reason = $"{d.Reason}; held at your ceiling of {r.Ceiling:N0}" };
         return d;
+    }
+
+    /// <summary>
+    /// With "Too cheap to list" on: one sells for so little (or so little over the NPC price) that an NPC should have it.
+    /// Never for an item an NPC won't buy, or one with no known price. <paramref name="why"/> says so in words.
+    /// </summary>
+    public static bool TooCheap(Configuration cfg, int? worth, int npcPrice, out string why)
+    {
+        why = "";
+        if (!cfg.CheapToNpc || npcPrice <= 0 || worth is not int w) return false;
+        int measure = cfg.CheapByProfit ? w - npcPrice : w;
+        if (measure >= cfg.CheapUnder) return false;
+        why = cfg.CheapByProfit
+            ? $"Sells for {w:N0}, only {measure:N0} more than an NPC pays ({npcPrice:N0}): to the NPC"
+            : $"Sells for only {w:N0}: to the NPC for {npcPrice:N0} each";
+        return true;
+    }
+
+    /// <summary>
+    /// A listing your sell rules put up that's now too cheap (see <see cref="TooCheap"/>): it comes down and goes to an NPC.
+    /// Goes by what the item usually sells for, or by the listing's own price when that isn't known. Listings of items
+    /// no rule covers, with a fixed price, or with a Keep are left alone.
+    /// </summary>
+    public static bool CheapListing(Configuration cfg, SavedListing l, int? usual, int npcPrice, uint category, out string why)
+    {
+        why = "";
+        if (!cfg.CheapToNpc || cfg.NeverSell.Contains(l.ItemId)) return false;
+        var rule = cfg.RuleFor(l.ItemId, l.IsHq);
+        if (rule != null) { if (rule.Fixed > 0 || rule.Keep > 0) return false; }
+        else if (category == 0 || cfg.CategoryRules.FirstOrDefault(c => c.Active && c.Category == category) is not { Keep: 0 }) return false;
+        return TooCheap(cfg, usual ?? l.Price, npcPrice, out why);
     }
 
     private static string FloorKey(ulong retainer, uint itemId, bool hq) => $"{retainer}:{itemId}:{(hq ? 1 : 0)}";

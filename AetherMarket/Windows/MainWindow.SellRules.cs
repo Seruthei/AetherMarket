@@ -110,6 +110,19 @@ public sealed partial class MainWindow
                              "It comes back to your bags at the next run. 0 = never.");
             rulesForm.Number("New listings per run at most", cfg.MaxNewListingsPerRun, v => cfg.MaxNewListingsPerRun = v, 1, 200);
         });
+        rulesForm.Section("Too cheap to list", FontAwesomeIcon.Coins, () =>
+        {
+            rulesForm.Toggle("Sell items worth too little to an NPC instead", cfg.CheapToNpc, v => cfg.CheapToNpc = v,
+                             "For items your Sell list or a category rule sells. Instead of listing them, a run sells them to an NPC " +
+                             "through a retainer, and takes down listings of them that are already up first. Items with a fixed price " +
+                             "or a Keep amount, and items an NPC won't buy, are left alone.");
+            rulesForm.Choice("Too little means", cfg.CheapByProfit ? 1 : 0, v => cfg.CheapByProfit = v == 1,
+                             new[] { "It sells for under the amount", "It sells for under the NPC price + the amount" }, sub: true);
+            rulesForm.Number("Amount (gil each)", cfg.CheapUnder, v => cfg.CheapUnder = v, 1, 1_000_000,
+                             cfg.CheapByProfit
+                                 ? "Example: an NPC pays 80 and the market 150. That's 70 more, so with 100 here it goes to the NPC."
+                                 : "Example: with 100 here, anything that usually sells for under 100 gil each goes to the NPC.", sub: true);
+        }, open: false);
         rulesForm.Section("Vendor junk", FontAwesomeIcon.Store, () =>
         {
             rulesForm.Toggle("Sell junk to an NPC through a retainer", cfg.VendorJunk, v => cfg.VendorJunk = v,

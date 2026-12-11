@@ -110,6 +110,14 @@ public partial class Configuration
     /// <summary>The item menu entry that has a retainer sell to an NPC.</summary>
     public string VendorMenuText { get; set; } = "Have Retainer Sell Items";
 
+    // ---- Too cheap to list ----
+    /// <summary>Items your sell rules list, but that sell for too little, go to an NPC instead (listings come down first).</summary>
+    public bool CheapToNpc { get; set; } = false;
+    /// <summary>"Too little" is measured by what one sells for over the NPC price (off: by what one sells for).</summary>
+    public bool CheapByProfit { get; set; } = false;
+    /// <summary>Under this many gil each (by the measure above) is too cheap.</summary>
+    public int CheapUnder { get; set; } = 100;
+
     // ---- Stock protection ----
     public bool KeepCrafted { get; set; } = true;
     /// <summary>Gear worth at least this many GC seals stays (0 = off).</summary>

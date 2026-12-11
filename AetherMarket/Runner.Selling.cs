@@ -51,7 +51,7 @@ public sealed partial class Runner
     private bool SellWorkFor(RetainerInfo r)
     {
         if (!DoSell) return false;
-        if (cfg.Listings.TryGetValue(r.Id, out var list) && list.Any(l => SellPlan.DueForReturn(cfg, r.Id, l))) return true;
+        if (cfg.Listings.TryGetValue(r.Id, out var list) && list.Any(l => SellPlan.DueForReturn(cfg, r.Id, l) || IsCheap(l, out _))) return true;
         if (VendorPending) return true;
         return r.MarketCount < RetainerSlots && listedNew < cfg.MaxNewListingsPerRun && ListFor(r).Any();
     }
@@ -111,12 +111,20 @@ public sealed partial class Runner
         }
     }
 
-    /// <summary>Listings on this retainer whose market sat under their floor too long go back to your bags.</summary>
+    /// <summary>A listing that "Too cheap to list" sends to the NPC.</summary>
+    private bool IsCheap(SavedListing l, out string why) =>
+        SellPlan.CheapListing(cfg, l, PriceBook.Get(l.ItemId)?.For(l.IsHq), ItemLookup.NpcPrice(l.ItemId), ItemLookup.Category(l.ItemId), out why);
+
+    /// <summary>
+    /// Listings on this retainer whose market sat under their floor too long go back to your bags. Listings too cheap to
+    /// be worth a slot come down too, and are handed to the vendoring that follows.
+    /// </summary>
     private async Task ReturnStale(RetainerInfo r, CancellationToken ct, string prefix)
     {
         if (!cfg.Listings.TryGetValue(r.Id, out var list)) return;
-        foreach (var l in list.Where(l => SellPlan.DueForReturn(cfg, r.Id, l)).ToList())
+        foreach (var l in list.Where(l => SellPlan.DueForReturn(cfg, r.Id, l) || IsCheap(l, out _)).ToList())
         {
+            bool cheap = IsCheap(l, out var cheapWhy);
             await WaitFor(() => GameUi.SellListOrder() is { Count: > 0 }, ct, 2000);
             var order = GameUi.SellListOrder();
             if (order == null) return;
@@ -125,7 +133,8 @@ public sealed partial class Runner
             var peek = GameUi.PeekListing(row)!.Value;
             Status = $"{prefix}{r.Name} · returning {peek.Info.Name}";
             var problem = await TakeDown(r, row, order[row], l.ItemId, peek.Info,
-                                         $"the market sat under your floor for {cfg.ReturnAfterDays} days", ct);
+                                         cheap ? $"too cheap to keep listed ({cheapWhy.Replace(": to the NPC", "")})"
+                                               : $"the market sat under your floor for {cfg.ReturnAfterDays} days", ct);
             if (problem != null)
             {
                 Services.Log.Warning($"{r.Name}: couldn't return {peek.Info.Name}: {problem}");
@@ -135,6 +144,12 @@ public sealed partial class Runner
             }
             SellPlan.ForgetFloor(cfg, r.Id, l.ItemId, l.IsHq);
             returnedCount++;
+            if (!cheap) continue;
+            // Now in your bags: to the NPC next, and never back up on the market this run.
+            lotsLeft[(l.ItemId, l.IsHq)] = 0;
+            var item = Stock.Read(cfg).FirstOrDefault(s => s.ItemId == l.ItemId && s.Hq == l.IsHq);
+            if (item != null && !sellPlan.Any(a => a.Kind == SellKind.Vendor && a.Item.ItemId == l.ItemId && a.Item.Hq == l.IsHq))
+                sellPlan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, cfg.RuleFor(l.ItemId, l.IsHq), null, cheapWhy));
         }
     }
 

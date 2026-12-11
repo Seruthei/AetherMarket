@@ -24,7 +24,26 @@ public static class ItemLookup
             byName.TryAdd(name, row.RowId);
             byId[row.RowId] = name;
             if (row.ItemSearchCategory.RowId != 0 && !row.IsUntradable) marketable.Add(row.RowId);
+            npcPrice[row.RowId] = (int)row.PriceLow;
+            category[row.RowId] = row.ItemUICategory.RowId;
         }
+    }
+
+    private static readonly Dictionary<uint, int> npcPrice = new();
+    private static readonly Dictionary<uint, uint> category = new();
+
+    /// <summary>What an NPC pays for one (0 = it won't buy it).</summary>
+    public static int NpcPrice(uint id)
+    {
+        if (byId == null) Build();
+        return npcPrice.GetValueOrDefault(id);
+    }
+
+    /// <summary>The item's ItemUICategory (what category rules go by), 0 if unknown.</summary>
+    public static uint Category(uint id)
+    {
+        if (byId == null) Build();
+        return category.GetValueOrDefault(id);
     }
 
     /// <summary>The item can be put up on the market board.</summary>
