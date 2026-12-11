@@ -112,16 +112,22 @@ public sealed partial class MainWindow
         });
         rulesForm.Section("Too cheap to list", FontAwesomeIcon.Coins, () =>
         {
-            rulesForm.Toggle("Sell items worth too little to an NPC instead", cfg.CheapToNpc, v => cfg.CheapToNpc = v,
-                             "For items your Sell list or a category rule sells. Instead of listing them, a run sells them to an NPC " +
-                             "through a retainer, and takes down listings of them that are already up first. Items with a fixed price " +
-                             "or a Keep amount, and items an NPC won't buy, are left alone.");
-            rulesForm.Choice("Too little means", cfg.CheapByProfit ? 1 : 0, v => cfg.CheapByProfit = v == 1,
-                             new[] { "It sells for under the amount", "It sells for under the NPC price + the amount" }, sub: true);
-            rulesForm.Number("Amount (gil each)", cfg.CheapUnder, v => cfg.CheapUnder = v, 1, 1_000_000,
+            rulesForm.Toggle("Sell cheap items to an NPC instead of listing them", cfg.CheapToNpc, v => cfg.CheapToNpc = v,
+                             "Only items your Sell list or a category rule sells. A run sells them to an NPC through a retainer, and takes " +
+                             "their listings down first.\nLeft alone: items with a Fixed price or a Keep amount, items on Never sell, and " +
+                             "items an NPC won't buy.");
+            rulesForm.Choice("What counts as cheap", cfg.CheapByProfit ? 1 : 0, v => cfg.CheapByProfit = v == 1,
+                             new[] { "Under a price", "Not much more than an NPC pays" },
                              cfg.CheapByProfit
-                                 ? "Example: an NPC pays 80 and the market 150. That's 70 more, so with 100 here it goes to the NPC."
-                                 : "Example: with 100 here, anything that usually sells for under 100 gil each goes to the NPC.", sub: true);
+                                 ? "Goes by how much more the market pays than an NPC does."
+                                 : "Goes by what the item usually sells for on the market.", sub: true);
+            if (cfg.CheapByProfit)
+                rulesForm.Number("Market must pay at least this much more (gil each)", cfg.CheapUnder, v => cfg.CheapUnder = v, 2, 1_000_000,
+                                 "If the market doesn't pay at least this much more for each one than an NPC does, the NPC gets it.", sub: true);
+            else
+                rulesForm.Number("Cheap means under (gil each)", cfg.CheapUnder, v => cfg.CheapUnder = v, 2, 1_000_000,
+                                 "Items that usually sell for less than this each go to an NPC.", sub: true);
+            rulesForm.Custom("cheap npc example price", DrawCheapExample);
         }, open: false);
         rulesForm.Section("Vendor junk", FontAwesomeIcon.Store, () =>
         {
@@ -176,6 +182,63 @@ public sealed partial class MainWindow
             catch (Exception ex) { rulesNote = $"The clipboard doesn't hold AetherMarket rules ({ex.Message})."; }
         }
         Widgets.EndCard();
+    }
+
+    /// <summary>
+    /// Under the "Too cheap to list" options: two example items worked out with your own settings, one that goes to an
+    /// NPC and one that stays on the market, so the setting reads as what it does. Changes as you change the options.
+    /// </summary>
+    private bool DrawCheapExample()
+    {
+        bool on = cfg.CheapToNpc, profit = cfg.CheapByProfit;
+        int amount = Math.Max(2, cfg.CheapUnder);
+        const int npc = 80;
+        // Made-up prices on either side of your line, so the example always shows one of each.
+        int cheap = profit ? npc + Math.Max(0, amount * 6 / 10) : Math.Max(1, amount * 6 / 10);
+        int dear = profit ? npc + amount * 3 : amount * 3;
+        float fade = on ? 1f : 0.5f;
+
+        ImGui.Dummy(new Vector2(0, Theme.Px(2)));
+        Widgets.Colored(profit
+            ? $"With your settings: anything your rules sell that the market pays less than {amount:N0} gil more for than an NPC does goes to an NPC."
+            : $"With your settings: anything your rules sell that usually goes for under {amount:N0} gil each goes to an NPC.",
+            Theme.Alpha(Theme.Text, fade), wrap: true);
+
+        string[] Lines(int sells, bool toNpc) => profit
+            ? new[] { $"The market pays {sells:N0} each", $"An NPC pays {npc:N0}",
+                      $"{sells:N0} − {npc:N0} = {sells - npc:N0} more, {(toNpc ? "under" : "over")} your {amount:N0}" }
+            : new[] { $"The market pays {sells:N0} each", "", $"{sells:N0} is {(toNpc ? "under" : "over")} your {amount:N0}" };
+
+        var dl = ImGui.GetWindowDrawList();
+        float w = ImGui.GetContentRegionAvail().X, gap = Theme.Px(10), pad = Theme.Px(10);
+        float cw = Math.Min((w - gap) / 2, Theme.Px(320)), lh = ImGui.GetTextLineHeightWithSpacing();
+        var start = ImGui.GetCursorScreenPos();
+        float h = 0;
+        void Card(float x, string title, FontAwesomeIcon icon, Vector4 tint, string[] lines)
+        {
+            var at = new Vector2(x, start.Y);
+            var shown = lines.Where(l => l.Length > 0).ToArray();
+            float ch = pad * 2 + lh * (shown.Length + 1) + Theme.Px(4);
+            h = Math.Max(h, ch);
+            dl.AddRectFilled(at, at + new Vector2(cw, ch), Theme.U32(Theme.Alpha(tint, 0.08f * fade)), Theme.Px(8));
+            dl.AddRect(at, at + new Vector2(cw, ch), Theme.U32(Theme.Alpha(tint, 0.4f * fade)), Theme.Px(8));
+            Fonts.Icon(dl, icon, at + new Vector2(pad + Theme.Px(8), pad + lh * 0.45f), Theme.Alpha(tint, fade), 0.85f);
+            ImGui.SetCursorScreenPos(at + new Vector2(pad + Theme.Px(22), pad));
+            Widgets.Colored(title, Theme.Alpha(Theme.Text, fade));
+            for (int i = 0; i < shown.Length; i++)
+            {
+                ImGui.SetCursorScreenPos(at + new Vector2(pad, pad + lh * (i + 1) + Theme.Px(4)));
+                Widgets.Colored(shown[i], Theme.Alpha(i == shown.Length - 1 ? Theme.Text : Theme.TextMuted, fade));
+            }
+        }
+        Card(start.X, "Item A: sold to an NPC", FontAwesomeIcon.Store, Theme.Amber, Lines(cheap, true));
+        Card(start.X + cw + gap, "Item B: stays on the market", FontAwesomeIcon.ChartBar, Theme.Good, Lines(dear, false));
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(new Vector2(cw * 2 + gap, h));
+        Widgets.Colored(on ? "Item A's listings already up come down first, then go to the NPC."
+                           : "Off: everything your rules sell is listed as usual. Turn it on above to use it.",
+                        Theme.Alpha(Theme.TextFaint, on ? 1f : 1f), wrap: true);
+        return false;
     }
 
     private DataTable<SellRule>? sellListTable;
