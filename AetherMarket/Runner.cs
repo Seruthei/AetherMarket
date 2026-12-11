@@ -867,7 +867,14 @@ public sealed partial class Runner : IDisposable
             GameUi.OpenListingMenu(slot);
             if (!await WaitFor(() => GameUi.IsReady("ContextMenu"), ct)) { await FailSlot(sec, slot, "Context menu didn't open"); return false; }
             await Act(ct);
-            GameUi.ClickAdjustPrice();
+            // Only ever "Adjust Price", by its words: the menu also offers "Return to Retainer Inventory".
+            if (!await WaitFor(GameUi.OffersAdjustPrice, ct, 1500) || !GameUi.ClickAdjustPrice())
+            {
+                Services.Log.Warning($"{sec.Name} slot {slot + 1}: no \"{GameText.Show(GameText.AdjustPrice)}\" in the menu, nothing clicked; " +
+                                     $"menu: [{string.Join(" | ", GameUi.ContextMenuTexts())}]");
+                await FailSlot(sec, slot, "The listing's menu had no Adjust Price, so nothing was clicked");
+                return false;
+            }
             if (!await WaitFor(() => GameUi.ReadSellWindow() != null, ct)) { await FailSlot(sec, slot, "Price window didn't open"); return false; }
 
             info = GameUi.ReadSellWindow()!.Value;

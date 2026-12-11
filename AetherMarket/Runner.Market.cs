@@ -22,6 +22,14 @@ public sealed partial class Runner
         int silent = 0;
         for (int attempt = 0; attempt < Math.Max(4, needed + 2); attempt++)
         {
+            // A results list the run didn't ask for: right after a price is set, the game can open the last Compare
+            // Prices list again by itself, empty. Left there it sat open through the pause below and looked stuck.
+            if (GameUi.IsOpen("ItemSearchResult"))
+            {
+                GameUi.CloseItemSearch();
+                await WaitFor(() => !GameUi.IsOpen("ItemSearchResult"), ct, 2000);
+            }
+
             // Respect the server's request rate; back off if it threw us out.
             if (sinceMarketRequest.IsRunning && sinceMarketRequest.ElapsedMilliseconds < marketGap)
             {

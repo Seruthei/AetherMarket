@@ -589,14 +589,15 @@ public static unsafe class GameUi
         return true;
     }
 
-    /// <summary>"Adjust Price" is the first context menu entry.</summary>
-    public static bool ClickAdjustPrice()
-    {
-        if (!IsReady("ContextMenu")) return false;
-        UiTrace.Click("Adjust Price");
-        Callback.Fire(Get("ContextMenu"), true, 0, 0, 0, 0, 0);
-        return true;
-    }
+    /// <summary>
+    /// Clicks "Adjust Price" in a listing's menu, found by its words. Never by position: the entry beside it is
+    /// "Return to Retainer Inventory", and clicking blind at the first row took listings off the market whenever the
+    /// menu wasn't the expected one yet. False (nothing clicked) if it isn't there.
+    /// </summary>
+    public static bool ClickAdjustPrice() => ClickContextEntry(GameText.AdjustPrice);
+
+    /// <summary>True when the open context menu offers "Adjust Price".</summary>
+    public static bool OffersAdjustPrice() => ContextMenuTexts().Any(t => GameText.Is(t, GameText.AdjustPrice));
 
     public static void CloseContextMenu()
     {

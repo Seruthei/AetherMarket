@@ -337,6 +337,8 @@ public partial class Configuration : IPluginConfiguration
     public string PutUpForSaleText { get; set; } = "Put Up for Sale";
     /// <summary>The sell list's context menu entry that takes a listing down into your bags.</summary>
     public string ReturnToInventoryText { get; set; } = "Return Items to Inventory";
+    /// <summary>The sell list's context menu entry that opens a listing's price window.</summary>
+    public string AdjustPriceText { get; set; } = "Adjust Price";
 
     // ---- State ----
     /// <summary>Last known listings per retainer ID, in listing order.</summary>

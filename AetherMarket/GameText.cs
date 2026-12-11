@@ -27,6 +27,8 @@ public static class GameText
     public static string Throttle => Both(cfg => cfg.ThrottleText, 1997);
     public static string PutUpForSale => Both(cfg => cfg.PutUpForSaleText, 99);
     public static string ReturnToInventory => Both(cfg => cfg.ReturnToInventoryText, 976);
+    /// <summary>A listing's menu: Adjust Price, Return Items to Inventory, Return to Retainer Inventory (6954).</summary>
+    public static string AdjustPrice => Both(cfg => cfg.AdjustPriceText, 6948);
 
     /// <summary>Set once at start-up.</summary>
     public static Configuration? Cfg { get; set; }
