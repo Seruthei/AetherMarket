@@ -6,6 +6,8 @@ gathering, venturing or buying on your world, and the **GC seals** page finds ch
 
 **[Join the Discord](https://discord.gg/UsTnrZvrsK)** for help, update news, bug reports and ideas.
 
+![AetherMarket repricing a retainer's listings, with one big price drop held back for approval](images/listings.png)
+
 > **Early version.** Look at the Sell page before your first run: it shows everything a run would list, take back and sell
 > to the NPC. `/am read` does a run that only looks and changes nothing.
 
@@ -22,6 +24,10 @@ gathering, venturing or buying on your world, and the **GC seals** page finds ch
 - **Prices from your world.** Universalis fills in between runs, and you choose which data centers it looks at.
 - **Low spending limits.** Anything that buys by itself starts at 10,000 gil per purchase and 50,000 per trip, so it can't burn
   through your gil.
+
+The Sell page shows what the next run lists, and about what for, before anything happens:
+
+![The Sell page: new listings for the next run, what each item is worth, and one item going to the NPC](images/sell.png)
 
 ## What you need
 
