@@ -87,9 +87,13 @@ public sealed partial class Runner
                 if (stack is not { Quantity: > 0 } at) { lotsLeft[k] = 0; break; }
                 Status = $"{prefix}{r.Name} · listing {a.Item.Name}";
                 var (price, _, note) = await PutUp(r, at, a.Item.ItemId, a.Item.Hq, a.Item.Name, a.Lot,
-                                                   offers => offers == null
-                                                       ? (null, "the market board didn't answer")
-                                                       : SellPlan.PriceNew(cfg, a, SellPlan.LowestForNew(cfg, offers.Select(o => o.Price)), PriceBook.Get(a.Item.ItemId)?.For(a.Item.Hq)), ct);
+                                                   (offers, topSale) =>
+                                                   {
+                                                       if (offers == null) return (null, "the market board didn't answer");
+                                                       var usual = PriceBook.Get(a.Item.ItemId)?.For(a.Item.Hq);
+                                                       var lowest = SellPlan.LowestForNew(cfg, offers.Select(o => o.Price), usual ?? (topSale > 0 ? topSale : null), out int tooHigh);
+                                                       return SellPlan.PriceNew(cfg, a, lowest, usual, tooHigh, topSale);
+                                                   }, ct);
                 if (price == null)
                 {
                     lotsLeft[k] = 0;

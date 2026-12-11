@@ -57,6 +57,9 @@ public static class SettingsTab
             if (c.RaiseWhenCheapest)
                 f.Number("Raise limit %", c.RaiseLimitPercent, v => c.RaiseLimitPercent = v, 0, 10000,
                          "Never raise more than this % in one pass. Bigger raises get flagged for you to approve. Separate from the step limit. 0 = no limit.");
+            f.Number("Too-high listings: top sale + %", c.OverTopSalePercent, v => c.OverTopSalePercent = v, 0, 1000,
+                     "Listings far above what an item usually sells for (999,999,999 and the like, or anything more than the raise limit above it) don't count as a price for a new listing. " +
+                     "If they're the only other listings, yours goes up at this % over the highest recent sale instead of just under them.");
             f.Number("Floor % of recent median", c.FloorPercent, v => c.FloorPercent = v, 0, 100, "Never go below this % of the median recent sale price. 0 = off.");
             f.Number("Sales needed for floor", c.MinHistoryForFloor, v => c.MinHistoryForFloor = v, 1, 20, "With fewer recent sales than this, the floor isn't applied.");
             f.Number("Bait filter %", c.BaitPercent, v => c.BaitPercent = v, 0, 95, "Ignore a cheapest listing that is more than this % below the next one. 0 = off.");

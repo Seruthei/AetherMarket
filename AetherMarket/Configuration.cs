@@ -187,6 +187,11 @@ public partial class Configuration : IPluginConfiguration
     /// more guards against a throttled server sending an empty page that only looks like "no sellers".
     /// </summary>
     public int EmptyChecks { get; set; } = 2;
+    /// <summary>
+    /// A new listing whose only competition is priced far too high (above the usual price plus the raise limit) goes up
+    /// at this % over the highest recent sale.
+    /// </summary>
+    public int OverTopSalePercent { get; set; } = 25;
     /// <summary>How long to wait for more listing pages after the first arrives.</summary>
     public int ListingSettleMs { get; set; } = 250;
     public int StepTimeoutMs { get; set; } = 5000;

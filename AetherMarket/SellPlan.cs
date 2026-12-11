@@ -111,12 +111,48 @@ public static class SellPlan
         return p.Count > 0 ? p[0] : null;
     }
 
+    /// <summary>
+    /// The highest a listing can be and still count as a price for a new lot: what the item usually sells for (or, without
+    /// that, its highest recent sale) plus the raise limit, the same size of jump a run flags on a raise. Null when there's
+    /// nothing to measure against.
+    /// </summary>
+    public static int? TooHighAbove(Configuration cfg, int? expected)
+    {
+        if (expected is not > 0) return null;
+        double factor = cfg.RaiseLimitPercent > 0 ? 1 + cfg.RaiseLimitPercent / 100.0 : 3;
+        return (int)Math.Min(int.MaxValue, expected.Value * factor);
+    }
+
+    /// <summary>
+    /// The lowest listing for a new lot, leaving out bait and listings far too high to be a real price (999,999,999 and
+    /// the like). <paramref name="tooHigh"/> says how many were left out for being too high.
+    /// </summary>
+    public static int? LowestForNew(Configuration cfg, IEnumerable<int> prices, int? expected, out int tooHigh)
+    {
+        var p = prices.Where(x => x > 0).ToList();
+        tooHigh = 0;
+        if (TooHighAbove(cfg, expected) is int cap)
+        {
+            tooHigh = p.Count(x => x > cap);
+            p.RemoveAll(x => x > cap);
+        }
+        return LowestForNew(cfg, p);
+    }
+
     /// <summary>A new lot's price: your fixed price, else just under the lowest listing, kept within floor and ceiling.</summary>
-    public static (int? Price, string Basis) PriceNew(Configuration cfg, SellAction a, int? lowest, int? estimate)
+    /// <param name="tooHigh">Listings left out for being far too high (see <see cref="LowestForNew(Configuration, IEnumerable{int}, int?, out int)"/>).</param>
+    /// <param name="topSale">The highest recent sale, for pricing when those were the only listings.</param>
+    public static (int? Price, string Basis) PriceNew(Configuration cfg, SellAction a, int? lowest, int? estimate, int tooHigh = 0, int topSale = 0)
     {
         if (a.Fixed > 0) return (a.Fixed, "your fixed price");
         int? p; string basis;
-        if (lowest is int lo)
+        if (lowest == null && tooHigh > 0 && topSale > 0)
+        {
+            // Only silly listings: a little over the highest recent sale, rather than just under them.
+            p = (int)Math.Min(999_999_999, topSale * (1 + Math.Max(0, cfg.OverTopSalePercent) / 100.0));
+            basis = $"the {tooHigh} other listing{(tooHigh == 1 ? " is" : "s are")} far too high; {cfg.OverTopSalePercent}% over the highest recent sale ({topSale:N0})";
+        }
+        else if (lowest is int lo)
         {
             p = Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount));
             basis = $"lowest is {lo:N0}";
@@ -126,9 +162,13 @@ public static class SellPlan
             if (pct > 0 && a.Floor == 0 && estimate is int usual && p < Math.Ceiling(usual * pct / 100.0))
                 return (null, $"{basis}, under {pct}% of the {usual:N0} it usually sells for; kept");
         }
-        else if (a.Ceiling > 0) { p = a.Ceiling; basis = "nobody else sells it: your ceiling"; }
-        else if (estimate is int e) { p = e; basis = "nobody else sells it: recent sales"; }
-        else return (null, "nobody else sells it and there are no recent sales to go by");
+        else
+        {
+            string who = tooHigh > 0 ? "the other listings are far too high" : "nobody else sells it";
+            if (a.Ceiling > 0) { p = a.Ceiling; basis = $"{who}: your ceiling"; }
+            else if (estimate is int e) { p = e; basis = $"{who}: recent sales"; }
+            else return (null, $"{who} and there are no recent sales to go by");
+        }
         if (a.Ceiling > 0 && p > a.Ceiling) { p = a.Ceiling; basis += ", held at your ceiling"; }
         if (a.Floor > 0 && p < a.Floor)
         {

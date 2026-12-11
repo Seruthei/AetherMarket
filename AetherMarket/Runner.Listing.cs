@@ -54,7 +54,7 @@ public sealed partial class Runner
     /// open. Returns the price it went up at, or null with why not.
     /// </summary>
     private async Task<(int? Price, int Stack, string Note)> PutUp(RetainerInfo r, StackAt at, uint itemId, bool hq, string name, int lot,
-                                                                  Func<List<SeenOffer>?, (int? Price, string Basis)> price, CancellationToken ct)
+                                                                  Func<List<SeenOffer>?, int, (int? Price, string Basis)> price, CancellationToken ct)
     {
         if (!GameUi.OpenSellMenuForItem(at.Container, at.Slot) || !await WaitFor(() => GameUi.IsReady("ContextMenu"), ct))
             return (null, 0, "the item's menu didn't open");
@@ -78,7 +78,9 @@ public sealed partial class Runner
             {
                 ItemId = itemId, IsHq = hq, Name = name, Captured = DateTime.Now, Offers = data.Value.Offers, Sales = data.Value.Sales,
             };
-        var (p, basis) = price(offers);
+        // The highest recent sale of this quality, for when the only other listings are far too high to go by.
+        int topSale = data?.Sales.Where(s => s.Price > 0 && cfg.QualityCounts(key, hq, s.IsHq)).Select(s => s.Price).DefaultIfEmpty(0).Max() ?? 0;
+        var (p, basis) = price(offers, topSale);
         if (p is not int pr)
         {
             await CloseSellWindow(ct);
@@ -150,14 +152,19 @@ public sealed partial class Runner
                 return result = $"not listed: couldn't open {pick.Name}'s sell list";
             }
             Status = $"Listing {name} on {pick.Name}";
-            var (price, _, note) = await PutUp(pick, new StackAt(bag.Value.Bag, bag.Value.Slot, bag.Value.Quantity), itemId, hq, name, 0, offers =>
+            var (price, _, note) = await PutUp(pick, new StackAt(bag.Value.Bag, bag.Value.Slot, bag.Value.Quantity), itemId, hq, name, 0, (offers, topSale) =>
             {
-                var prices = offers?.Select(o => o.Price).OrderBy(p => p).ToList();
-                if (prices == null) return (null, "no market data came back");
-                while (cfg.GuardsEnabled && cfg.BaitPercent > 0 && prices.Count >= 2 && prices[0] < prices[1] * (1 - cfg.BaitPercent / 100.0))
-                    prices.RemoveAt(0);
-                int? p = prices.Count > 0 ? Math.Max(1, prices[0] - Math.Max(1, cfg.UndercutAmount)) : fallbackPrice;
-                string basis = prices.Count > 0 ? $"lowest is {prices[0]:N0}" : "nobody else is selling it";
+                if (offers == null) return (null, "no market data came back");
+                // Same rules as a new lot from the Sell list: no bait, and nothing far above the expected price.
+                var lowest = SellPlan.LowestForNew(cfg, offers.Select(o => o.Price), fallbackPrice ?? (topSale > 0 ? topSale : null), out int tooHigh);
+                int? p; string basis;
+                if (lowest is int lo) { p = Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount)); basis = $"lowest is {lo:N0}"; }
+                else if (tooHigh > 0 && topSale > 0)
+                {
+                    p = (int)Math.Min(999_999_999, topSale * (1 + Math.Max(0, cfg.OverTopSalePercent) / 100.0));
+                    basis = $"the other listings are far too high; {cfg.OverTopSalePercent}% over the highest recent sale ({topSale:N0})";
+                }
+                else { p = fallbackPrice; basis = tooHigh > 0 ? "the other listings are far above the expected price" : "nobody else is selling it"; }
                 if (p == null) return (null, $"{basis}: kept in your bags");
                 if (p < floorPrice) return (null, $"{basis}, {p:N0} is too low: kept in your bags");
                 return (p, basis);
