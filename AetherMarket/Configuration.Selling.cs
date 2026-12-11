@@ -139,6 +139,8 @@ public partial class Configuration
     public HashSet<string> OffDataCenters { get; set; } = new();
     /// <summary>Show item icons next to item names.</summary>
     public bool ShowItemIcons { get; set; } = true;
+    /// <summary>Make gil opens on a tile for each tool (true) or a row of buttons per group.</summary>
+    public bool MakeGilTiles { get; set; } = true;
 
     // ---- General ----
     public bool OpenOnLogin { get; set; } = false;

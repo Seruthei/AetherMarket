@@ -144,6 +144,8 @@ public static class SettingsTab
                      "Only the first time per visit, not every time you come back to the retainer list.");
             f.Toggle("Close AetherMarket when I leave the summoning bell", c.CloseOnBellLeave, v => c.CloseOnBellLeave = v, "Never closes it during a run.");
             f.Toggle("Show item icons", c.ShowItemIcons, v => { c.ShowItemIcons = v; GameIcon.Enabled = v; }, "The game's icon in front of item names, on every page.");
+            f.Toggle("Show Make gil as tiles", c.MakeGilTiles, v => c.MakeGilTiles = v,
+                     "A tile for each tool, with what it's for; click one to open it. Off: one row of buttons per group, as before.");
             f.Toggle("Show sold / pulled listings", c.ShowSoldRows, v => c.ShowSoldRows = v,
                      "Listings that were gone when a retainer was checked. The retainer's summary counts them either way.");
         });

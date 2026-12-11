@@ -13,65 +13,101 @@ namespace AetherMarket.Windows;
 /// <summary>The "Make gil" page: pick a tool, see its best options for your world.</summary>
 internal static class ProfitPage
 {
-    private sealed record Info(ToolId Id, string Name, FontAwesomeIcon Icon, string About);
+    /// <summary>One tool: its name, icon, a few words for its tile, and what it's for.</summary>
+    private sealed record Info(ToolId Id, string Name, FontAwesomeIcon Icon, string Short, string About);
 
     private static readonly (string Group, Info[] Tools)[] Groups =
     {
         ("MAKE & GATHER", new Info[]
         {
-            new(ToolId.Crafting, "Crafting", FontAwesomeIcon.Hammer,
+            new(ToolId.Crafting, "Crafting", FontAwesomeIcon.Hammer, "Recipes worth making",
                 "Recipes that earn more than their materials cost, with each material bought where it's cheapest."),
-            new(ToolId.Gathering, "Gathering", FontAwesomeIcon.Leaf,
+            new(ToolId.Gathering, "Gathering", FontAwesomeIcon.Leaf, "Finds worth bringing back",
                 "Mining and botany finds that fetch a good price on your world."),
-            new(ToolId.GatherMaps, "Map gathering", FontAwesomeIcon.MapMarkedAlt,
+            new(ToolId.GatherMaps, "Map gathering", FontAwesomeIcon.MapMarkedAlt, "Best use of your map allowance",
                 "The timeworn map worth the most for your one gathered map every 18 hours. Gather & Chill can go and get it."),
-            new(ToolId.Drops, "Monster drops", FontAwesomeIcon.Skull,
+            new(ToolId.Drops, "Monster drops", FontAwesomeIcon.Skull, "Loot worth hunting, and where",
                 "Loot from monsters that players pay for, and where to hunt it."),
-            new(ToolId.Retainers, "Retainer ventures", FontAwesomeIcon.UserFriends,
+            new(ToolId.Retainers, "Retainer ventures", FontAwesomeIcon.UserFriends, "Where to send each retainer",
                 "The venture each retainer should go on, weighed by how quickly the haul sells."),
-            new(ToolId.Leves, "Crafting leves", FontAwesomeIcon.ClipboardList,
+            new(ToolId.Leves, "Crafting leves", FontAwesomeIcon.ClipboardList, "Buy the turn-in, keep the EXP",
                 "Crafting leves you can finish by buying the turn-in cheaply, for EXP and a little gil."),
         }),
         ("BUY & RESELL", new Info[]
         {
-            new(ToolId.NpcFlips, "Vendor buys", FontAwesomeIcon.Store,
+            new(ToolId.NpcFlips, "Vendor buys", FontAwesomeIcon.Store, "Shop items players pay more for",
                 "NPC shop items that players resell for more than the shop asks."),
-            new(ToolId.Coffers, "Coffers", FontAwesomeIcon.BoxOpen,
+            new(ToolId.Coffers, "Coffers", FontAwesomeIcon.BoxOpen, "Pieces worth more than the box",
                 "Gear coffers whose pieces, sold one at a time, beat selling the coffer itself."),
-            new(ToolId.Desynth, "Desynthesis", FontAwesomeIcon.Recycle,
+            new(ToolId.Desynth, "Desynthesis", FontAwesomeIcon.Recycle, "Break it down, sell the parts",
                 "Items to buy and desynthesize, when what comes out could sell for more than they cost."),
-            new(ToolId.Doman, "Doman Enclave", FontAwesomeIcon.HandHoldingHeart,
+            new(ToolId.Doman, "Doman Enclave", FontAwesomeIcon.HandHoldingHeart, "This week's donations",
                 "Market items the Enclave pays more for than you paid, for this week's donations."),
-            new(ToolId.Maps, "Treasure maps", FontAwesomeIcon.Map,
+            new(ToolId.Maps, "Treasure maps", FontAwesomeIcon.Map, "Cheapest map, world by world",
                 "The cheapest listing of each timeworn map, world by world."),
-            new(ToolId.Stacks, "Stack splitting", FontAwesomeIcon.Cut,
+            new(ToolId.Stacks, "Stack splitting", FontAwesomeIcon.Cut, "Buy in bulk, sell in small lots",
                 "Bulk stacks to buy and relist in small lots, which buyers pay more for each."),
         }),
         ("SPEND CURRENCY", new Info[]
         {
-            new(ToolId.Tomestones, "Tomestones", FontAwesomeIcon.Monument,
+            new(ToolId.Tomestones, "Tomestones", FontAwesomeIcon.Monument, "Best gil from your tomestones",
                 "Which tomestone purchase resells for the most."),
-            new(ToolId.Gemstones, "Gemstones", FontAwesomeIcon.Gem,
+            new(ToolId.Gemstones, "Gemstones", FontAwesomeIcon.Gem, "Best gil from your gemstones",
                 "Which bicolor gemstone purchase resells for the most."),
-            new(ToolId.Seals, "Company seals", FontAwesomeIcon.Award,
+            new(ToolId.Seals, "Company seals", FontAwesomeIcon.Award, "Best gil from your seals",
                 "Which Grand Company seal purchase resells for the most."),
-            new(ToolId.Scrips, "Scrips", FontAwesomeIcon.Ticket,
+            new(ToolId.Scrips, "Scrips", FontAwesomeIcon.Ticket, "Best gil from your scrips",
                 "Which crafter or gatherer scrip purchase resells for the most."),
-            new(ToolId.Currencies, "Other currencies", FontAwesomeIcon.Coins,
+            new(ToolId.Currencies, "Other currencies", FontAwesomeIcon.Coins, "Marks, seals, MGP and more",
                 "Wolf Marks, hunt seals, MGP and Skybuilders' Scrips, ranked by what their purchases resell for."),
         }),
     };
+
+    /// <summary>Each group's colour on its tiles: green for making, violet for trading, gold for spending.</summary>
+    private static Vector4 Tint(int group) => group switch { 0 => Theme.Good, 1 => Theme.Accent, _ => Theme.Amber };
+
+    /// <summary>In tile view: showing every tool (true) or the one picked.</summary>
+    private static bool browsing = true;
 
     private static string search = "";
     private static (ToolResult? Of, string Find) viewKey;
     private static (string For, ProfitBoard Board, MapGather? Maps, DataTable<ToolRow> Table)? rowTable;
     private static List<ToolRow> view = new();
 
-    public static void Draw(ProfitBoard board, MapGather? maps, float width, Action<bool> setFar)
+    public static void Draw(ProfitBoard board, MapGather? maps, Configuration cfg, float width, Action<bool> setFar)
     {
         board.Update();
+        bool tiles = cfg.MakeGilTiles;
+
+        // The title, with a switch between tiles and buttons at its right.
+        var top = ImGui.GetCursorScreenPos();
         Widgets.PageTitle("Make gil");
-        DrawChooser(board, width);
+        var below = ImGui.GetCursorScreenPos();
+        string label = tiles ? "Show as buttons##mgview" : "Show as tiles##mgview";
+        var icon = tiles ? FontAwesomeIcon.GripLines : FontAwesomeIcon.ThLarge;
+        ImGui.SetCursorScreenPos(new Vector2(top.X + width - Widgets.ButtonWidth(label, small: true, icon: icon), top.Y + Theme.Px(4)));
+        if (Widgets.Button(label, ButtonKind.Ghost, small: true, icon: icon))
+        {
+            cfg.MakeGilTiles = tiles = !tiles;
+            cfg.Save();
+            browsing = true;
+        }
+        Widgets.Tip(tiles ? "One row of buttons per group instead of a tile for each tool. Also in Settings → Window."
+                          : "A tile for each tool, with what it's for. Also in Settings → Window.");
+        ImGui.SetCursorScreenPos(below);
+
+        if (tiles && browsing)
+        {
+            DrawTiles(board, width);
+            return;
+        }
+        if (tiles)
+        {
+            if (Widgets.Button("All tools##mgback", ButtonKind.Secondary, icon: FontAwesomeIcon.ArrowLeft)) { browsing = true; return; }
+            Widgets.Tip("Back to every Make gil tool.");
+            ImGui.Dummy(new Vector2(0, 4));
+        }
+        else DrawChooser(board, width);
 
         var tool = board.Tool;
         var info = Groups.SelectMany(g => g.Tools).First(t => t.Id == tool);
@@ -141,6 +177,86 @@ internal static class ProfitPage
         }
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
+    }
+
+    // ---------------------------------------------------------------- tiles
+
+    /// <summary>Every tool as a tile, group by group: its icon on a tinted panel, its name and a few words. Click one to open it.</summary>
+    private static void DrawTiles(ProfitBoard board, float width)
+    {
+        float gap = Theme.Px(12), artH = Theme.Px(92), textH = Theme.Px(60), h = artH + textH;
+        int cols = Math.Max(1, (int)((width + gap) / (Theme.Px(200) + gap)));
+        float w = (width - gap * (cols - 1)) / cols;
+        var dl = ImGui.GetWindowDrawList();
+
+        for (int g = 0; g < Groups.Length; g++)
+        {
+            var (group, tools) = Groups[g];
+            var tint = Tint(g);
+            if (g > 0) Widgets.Space(10);
+            Widgets.Colored(group, Theme.TextFaint);
+            Widgets.Space(4);
+            var origin = ImGui.GetCursorScreenPos();
+            for (int i = 0; i < tools.Length; i++)
+            {
+                var t = tools[i];
+                var p = origin + new Vector2(i % cols * (w + gap), i / cols * (h + gap));
+                ImGui.SetCursorScreenPos(p);
+                bool clicked = ImGui.InvisibleButton($"##tile{t.Id}", new Vector2(w, h));
+                bool hover = ImGui.IsItemHovered();
+                if (hover) ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                DrawTile(dl, p, w, artH, h, t, tint, hover);
+                if (hover) Widgets.Tooltip(t.About);
+                if (clicked)
+                {
+                    board.Tool = t.Id;
+                    ResetView();
+                    browsing = false;
+                }
+            }
+            int rows = (tools.Length + cols - 1) / cols;
+            ImGui.SetCursorScreenPos(origin + new Vector2(0, rows * (h + gap) - gap));
+            ImGui.Dummy(new Vector2(width, 1));
+        }
+    }
+
+    private static void DrawTile(ImDrawListPtr dl, Vector2 p, float w, float artH, float h, Info t, Vector4 tint, bool hover)
+    {
+        float round = Theme.Px(10), pad = Theme.Px(12);
+        var max = p + new Vector2(w, h);
+        var artMax = p + new Vector2(w, artH);
+
+        // The panel, its tinted picture area, and a line where the picture meets the words.
+        dl.AddRectFilled(p, max, Theme.U32(hover ? Theme.CardHover : Theme.Card), round);
+        dl.AddRectFilled(p, artMax, Theme.U32(Theme.Alpha(tint, hover ? 0.16f : 0.11f)), round, ImDrawFlags.RoundCornersTop);
+        dl.AddLine(new Vector2(p.X, artMax.Y), artMax, Theme.U32(Theme.Alpha(tint, 0.45f)), 1f);
+
+        // A soft glow behind the icon, which lifts a little on hover.
+        var center = p + new Vector2(w / 2, artH / 2 - (hover ? Theme.Px(2) : 0));
+        for (int ring = 5; ring >= 1; ring--)
+            dl.AddCircleFilled(center, Theme.Px(14 + ring * 7), Theme.U32(Theme.Alpha(tint, 0.035f + (hover ? 0.01f : 0))), 40);
+        dl.AddCircleFilled(center, Theme.Px(27), Theme.U32(Theme.Alpha(Theme.WindowBg, 0.55f)), 40);
+        dl.AddCircle(center, Theme.Px(27), Theme.U32(Theme.Alpha(tint, 0.55f)), 40, 1.5f);
+        Fonts.Icon(dl, t.Icon, center, tint, 1.9f);
+
+        // Two small sparkles, placed by the tool so each tile looks a little different.
+        int seed = (int)t.Id * 37;
+        foreach (var (dx, dy, s) in new[] { (-1f, -1f, 3.2f), (1f, 0.4f, 2.4f) })
+        {
+            var at = center + new Vector2(dx * Theme.Px(42 + seed % 9), dy * Theme.Px(18 + seed % 7));
+            float r = Theme.Px(s);
+            var c = Theme.U32(Theme.Alpha(tint, 0.8f));
+            dl.AddLine(at - new Vector2(r * 1.8f, 0), at + new Vector2(r * 1.8f, 0), c, 1.2f);
+            dl.AddLine(at - new Vector2(0, r * 1.8f), at + new Vector2(0, r * 1.8f), c, 1.2f);
+        }
+
+        dl.AddRect(p, max, Theme.U32(hover ? Theme.Alpha(tint, 0.85f) : Theme.Border), round, ImDrawFlags.None, hover ? 1.6f : 1f);
+
+        // The words.
+        ImGui.SetCursorScreenPos(new Vector2(p.X + pad, artMax.Y + Theme.Px(9)));
+        Widgets.Heading(Widgets.Fit(t.Name, w - pad * 2), 1.0f, Theme.Text);
+        ImGui.SetCursorScreenPos(new Vector2(p.X + pad, ImGui.GetCursorScreenPos().Y + Theme.Px(1)));
+        Widgets.Colored(Widgets.Fit(t.Short, w - pad * 2), Theme.TextMuted);
     }
 
     private static void ResetView()

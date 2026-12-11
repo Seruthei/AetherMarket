@@ -458,7 +458,7 @@ public sealed partial class MainWindow : AppWindow
         switch (page)
         {
             case Page.Sell: DrawSell(width); break;
-            case Page.MakeGil: if (Profit != null) ProfitPage.Draw(Profit, MapGather, width, v => { cfg.FarRegions = v; cfg.Save(); }); break;
+            case Page.MakeGil: if (Profit != null) ProfitPage.Draw(Profit, MapGather, cfg, width,v => { cfg.FarRegions = v; cfg.Save(); }); break;
             case Page.Listings: DrawListings(width); break;
             case Page.Undercuts: DrawUndercuts(width); break;
             case Page.Flags: DrawFlags(width); break;
