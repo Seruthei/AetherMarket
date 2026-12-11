@@ -137,6 +137,7 @@ settings. The page shows everything that's copied before you send it.
 | `/am undercuts` | Re-checks what's been undercut |
 | `/am ventures` | Only collects and sends ventures |
 | `/am history` | Only reads each retainer's sale history |
+| `/am maps` | Opens map gathering in Make gil ([AetherTweaks](https://github.com/Seruthei/AetherTweaks)' Timers open it when you click the map allowance) |
 | `/am autopilot` | Turns Autopilot on or off |
 | `/am pause` | Pauses or resumes a run |
 | `/am report` | Reports a problem |

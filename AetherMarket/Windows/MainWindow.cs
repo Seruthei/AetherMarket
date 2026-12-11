@@ -59,6 +59,18 @@ public sealed partial class MainWindow : AppWindow
     private Store Store => runner.Store;
 
     /// <summary>Server bar click: closes the window if it's already showing undercuts, otherwise opens them.</summary>
+    /// <summary>Opens Make gil on its Map gathering tool (the "maps" command, which other plugins can send).</summary>
+    public void OpenMapGathering()
+    {
+        IsOpen = true;
+        if (Profit == null) return;
+        page = Page.MakeGil;
+        item = null;
+        ProfitPage.Show(Profit, global::AetherMarket.Profit.ToolId.GatherMaps);
+        SetMinimized(false);
+        BringToFront();
+    }
+
     public void ToggleUndercuts()
     {
         if (IsOpen && !Minimized && page == Page.Undercuts && item == null) IsOpen = false;

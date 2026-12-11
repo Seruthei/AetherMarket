@@ -74,6 +74,14 @@ internal static class ProfitPage
     private static (string For, ProfitBoard Board, MapGather? Maps, DataTable<ToolRow> Table)? rowTable;
     private static List<ToolRow> view = new();
 
+    /// <summary>Goes straight to one tool, as if it had been picked on the page.</summary>
+    public static void Show(ProfitBoard board, ToolId tool)
+    {
+        board.Tool = tool;
+        ResetView();
+        browsing = false;
+    }
+
     public static void Draw(ProfitBoard board, MapGather? maps, Configuration cfg, float width, Action<bool> setFar)
     {
         board.Update();

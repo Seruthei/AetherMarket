@@ -107,7 +107,7 @@ public sealed class Plugin : IDalamudPlugin
         {
             HelpMessage = "Open AetherMarket (also /am). 'run' starts at the bell, 'sell' runs and lists from your sell list, " +
                           "'ventures' does only ventures, 'history' only reads each retainer's sale history, 'read' only reads what's listed, " +
-                          "'undercuts' shows undercut items, 'stop' stops, 'pause' pauses, 'autopilot' turns autopilot on or off, " +
+                          "'undercuts' shows undercut items, 'maps' opens map gathering, 'stop' stops, 'pause' pauses, 'autopilot' turns autopilot on or off, " +
                           "'look' prints what a run would sell, 'report' reports a problem,'mbstatus' prints what's going on.",
         };
         Services.Commands.AddHandler(Cmd, help);
@@ -333,6 +333,10 @@ public sealed class Plugin : IDalamudPlugin
             case "undercuts":
             case "undercut":
                 main.OpenUndercuts();
+                break;
+            case "maps":
+            case "map":
+                main.OpenMapGathering();
                 break;
             case "report":
                 main.OpenReport();
