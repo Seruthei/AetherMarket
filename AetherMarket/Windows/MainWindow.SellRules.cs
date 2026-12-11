@@ -201,12 +201,12 @@ public sealed partial class MainWindow
     /// <summary>The sell list, edited in place: every cell but the name is a control.</summary>
     private DataTable<SellRule> SellListTable()
     {
-        // A number box as wide as its column.
+        // A number box as wide as its column. Each needs its own name: with the same one, typing in one box typed in all of them.
         Column<SellRule> Num(string title, string tip, Func<SellRule, int> get, Action<SellRule, int> set, int min, int max) =>
             new(title, r =>
             {
                 int v = get(r);
-                if (Widgets.Number("##n", ref v, min, max, width: Math.Max(Theme.Px(40), Widgets.CellRight - ImGui.GetCursorScreenPos().X))) { set(r, v); cfg.Save(); }
+                if (Widgets.Number("##" + title, ref v, min, max, width: Math.Max(Theme.Px(40), Widgets.CellRight - ImGui.GetCursorScreenPos().X))) { set(r, v); cfg.Save(); }
             }) { Weight = 1f, Tip = tip };
 
         return new()
