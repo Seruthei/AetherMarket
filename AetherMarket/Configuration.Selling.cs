@@ -78,6 +78,14 @@ public partial class Configuration
     // ---- Sell list ----
     public List<SellRule> SellList { get; set; } = new();
     public List<CategoryRule> CategoryRules { get; set; } = new();
+    /// <summary>Sells what no other rule mentions, after everything the other rules sell. Off until you turn it on.</summary>
+    public CategoryRule EverythingElse { get; set; } = new() { Name = "Everything else", Active = false, MinReference = 0 };
+    /// <summary>"Everything else" sells gear too.</summary>
+    public bool ElseGear { get; set; } = false;
+    /// <summary>"Everything else" sells things people keep to use too (food, medicine, materia, crystals, bait).</summary>
+    public bool ElseSupplies { get; set; } = false;
+    /// <summary>Items (item:hq keys) "Everything else" put up itself: only those listings may it take down again, never ones you put up.</summary>
+    public HashSet<string> ElseListed { get; set; } = new();
     /// <summary>Items never listed or vendored, whatever the other rules say.</summary>
     public HashSet<uint> NeverSell { get; set; } = new();
     /// <summary>New lots under your floor: keep them or list at the floor.</summary>
@@ -117,6 +125,19 @@ public partial class Configuration
     public bool CheapByProfit { get; set; } = false;
     /// <summary>Under this many gil each (by the measure above) is too cheap.</summary>
     public int CheapUnder { get; set; } = 100;
+    /// <summary>Also too cheap when it would be listed for that little right now, whatever it usually sells for.</summary>
+    public bool CheapByNow { get; set; } = false;
+    /// <summary>Also to the NPC when nobody on your world bought one in <see cref="CheapSlowDays"/> days.</summary>
+    public bool CheapSlow { get; set; } = false;
+    public int CheapSlowDays { get; set; } = 3;
+    /// <summary>Also to the NPC when your own listing has been up <see cref="CheapUnsoldDays"/> days.</summary>
+    public bool CheapUnsold { get; set; } = false;
+    public int CheapUnsoldDays { get; set; } = 7;
+    /// <summary>
+    /// The three options above leave items alone that usually sell for more than this each (0 = no limit): an NPC sale
+    /// can't be undone.
+    /// </summary>
+    public int CheapNowCap { get; set; } = 2000;
 
     // ---- Stock protection ----
     public bool KeepCrafted { get; set; } = true;

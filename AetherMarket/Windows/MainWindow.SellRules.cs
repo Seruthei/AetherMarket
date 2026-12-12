@@ -98,6 +98,42 @@ public sealed partial class MainWindow
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
 
+        // ---- everything else
+        Widgets.BeginCard(width, Theme.Teal);
+        Widgets.CardTitle("Everything else", "Sell whatever no rule above mentions. It only gets the slots the other rules leave, most valuable first.", FontAwesomeIcon.BoxOpen);
+        var rest = cfg.EverythingElse;
+        ImGui.PushID("everythingelse");
+        bool restOn = rest.Active;
+        if (Widgets.Toggle("##on", ref restOn)) { rest.Active = restOn; cfg.Save(); stockAt = DateTime.MinValue; }
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        Widgets.Colored("Sell everything else", rest.Active ? Theme.Text : Theme.TextFaint);
+        ImGui.SameLine(Theme.Px(240));
+        int rMin = rest.MinReference, rLot = rest.LotSize, rUp = rest.ListingsUp;
+        if (Widgets.NumberField("worth at least", ref rMin, 0, 999_999_999, Theme.Px(90))) { rest.MinReference = rMin; cfg.Save(); }
+        Widgets.Tip("Items that usually sell for less than this each stay in your bags: not listed, and not sold to an NPC by the options below. 0 = any.");
+        ImGui.SameLine();
+        if (Widgets.NumberField("lot", ref rLot, 0, 9999, Theme.Px(50))) { rest.LotSize = rLot; cfg.Save(); }
+        Widgets.Tip(HelpFor("Lot"));
+        ImGui.SameLine();
+        if (Widgets.NumberField("up", ref rUp, 1, 20, Theme.Px(40))) { rest.ListingsUp = rUp; cfg.Save(); }
+        Widgets.Tip(HelpFor("Up") + " Counted per item.");
+        bool elseGear = cfg.ElseGear, elseSupplies = cfg.ElseSupplies;
+        if (Widgets.Toggle("##gear", ref elseGear)) { cfg.ElseGear = elseGear; cfg.Save(); stockAt = DateTime.MinValue; }
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        Widgets.Colored("Gear too", rest.Active ? Theme.Text : Theme.TextFaint);
+        ImGui.SameLine(0, Theme.Px(24));
+        if (Widgets.Toggle("##supplies", ref elseSupplies)) { cfg.ElseSupplies = elseSupplies; cfg.Save(); stockAt = DateTime.MinValue; }
+        ImGui.SameLine();
+        ImGui.AlignTextToFramePadding();
+        Widgets.Colored("Food, medicine, materia, crystals and fishing tackle too", rest.Active ? Theme.Text : Theme.TextFaint);
+        ImGui.PopID();
+        Widgets.Colored("Always left alone: items on Never sell, and what Stock protection keeps (Settings). An item or category above that's switched off stays unsold too. " +
+                        "Look at the Sell page's Plan before the first run, and press Never sell next to anything you want to keep.", Theme.TextMuted, wrap: true);
+        Widgets.EndCard();
+        ImGui.Dummy(new Vector2(0, 4));
+
         // ---- price limits and returns, vendor junk
         rulesForm.Begin(width, null);
         rulesForm.Section("Floors and returns", FontAwesomeIcon.ArrowsDownToLine, () =>
@@ -110,10 +146,10 @@ public sealed partial class MainWindow
                              "It comes back to your bags at the next run. 0 = never.");
             rulesForm.Number("New listings per run at most", cfg.MaxNewListingsPerRun, v => cfg.MaxNewListingsPerRun = v, 1, 200);
         });
-        rulesForm.Section("Too cheap to list", FontAwesomeIcon.Coins, () =>
+        rulesForm.Section("Too cheap, or not selling", FontAwesomeIcon.Coins, () =>
         {
             rulesForm.Toggle("Sell cheap items to an NPC instead of listing them", cfg.CheapToNpc, v => cfg.CheapToNpc = v,
-                             "Only items your Sell list or a category rule sells. A run sells them to an NPC through a retainer, and takes " +
+                             "Needed for the options below. Only items your Sell list, a category rule or Everything else sells. A run sells them to an NPC through a retainer, and takes " +
                              "their listings down first.\nLeft alone: items with a Fixed price or a Keep amount, items on Never sell, and " +
                              "items an NPC won't buy.");
             rulesForm.Choice("What counts as cheap", cfg.CheapByProfit ? 1 : 0, v => cfg.CheapByProfit = v == 1,
@@ -127,6 +163,22 @@ public sealed partial class MainWindow
             else
                 rulesForm.Number("Cheap means under (gil each)", cfg.CheapUnder, v => cfg.CheapUnder = v, 2, 1_000_000,
                                  "Items that usually sell for less than this each go to an NPC.", sub: true);
+            rulesForm.Toggle("Also go by today's price", cfg.CheapByNow, v => cfg.CheapByNow = v,
+                             "An item also goes to an NPC if it would be listed for too little right now, even if it usually sells for more. " +
+                             "Works with guards on or off. With them on, items like that no longer pile up in your bags. Listings already up come down too.", sub: true);
+            rulesForm.Toggle("Also when nobody's buying it", cfg.CheapSlow, v => cfg.CheapSlow = v,
+                             "An item also goes to an NPC if nobody on your world has bought one for a while, in your bags or already listed. " +
+                             "Left alone: items with no known sale date, and items you gave a floor.", sub: true);
+            if (cfg.CheapSlow)
+                rulesForm.Number("Nobody bought one in (days)", cfg.CheapSlowDays, v => cfg.CheapSlowDays = v, 1, 60, sub: true);
+            rulesForm.Toggle("Also when mine doesn't sell", cfg.CheapUnsold, v => cfg.CheapUnsold = v,
+                             "A listing of yours that's been up too long comes down and goes to an NPC, with any more of it in your bags. " +
+                             "Changing its price doesn't start the days over. Left alone: items you gave a floor.", sub: true);
+            if (cfg.CheapUnsold)
+                rulesForm.Number("Mine has been up for (days)", cfg.CheapUnsoldDays, v => cfg.CheapUnsoldDays = v, 1, 60, sub: true);
+            if (cfg.CheapByNow || cfg.CheapSlow || cfg.CheapUnsold)
+                rulesForm.Number("But not if it usually sells for over (gil each)", cfg.CheapNowCap, v => cfg.CheapNowCap = v, 0, 999_999_999,
+                                 "Selling to an NPC can't be undone. This keeps the \"also\" options above from sending something valuable there. 0 = no limit.", 500, sub: true);
             rulesForm.Custom("cheap npc example price", DrawCheapExample);
         }, open: false);
         rulesForm.Section("Vendor junk", FontAwesomeIcon.Store, () =>
@@ -203,6 +255,14 @@ public sealed partial class MainWindow
             ? $"With your settings: anything your rules sell that the market pays less than {amount:N0} gil more for than an NPC does goes to an NPC."
             : $"With your settings: anything your rules sell that usually goes for under {amount:N0} gil each goes to an NPC.",
             Theme.Alpha(Theme.Text, fade), wrap: true);
+        var also = new List<string>();
+        if (cfg.CheapByNow) also.Add("would be listed that low today");
+        if (cfg.CheapSlow) also.Add($"nobody bought in {cfg.CheapSlowDays} day{(cfg.CheapSlowDays == 1 ? "" : "s")}");
+        if (cfg.CheapUnsold) also.Add($"you've had listed for {cfg.CheapUnsoldDays} day{(cfg.CheapUnsoldDays == 1 ? "" : "s")}");
+        if (also.Count > 0)
+            Widgets.Colored($"The same goes for anything that {string.Join(", or that ", also)}" +
+                            (cfg.CheapNowCap > 0 ? $", unless it usually sells for over {cfg.CheapNowCap:N0} gil each." : "."),
+                            Theme.Alpha(Theme.Text, fade), wrap: true);
 
         string[] Lines(int sells, bool toNpc) => profit
             ? new[] { $"The market pays {sells:N0} each", $"An NPC pays {npc:N0}",

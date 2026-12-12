@@ -31,7 +31,30 @@ public static class SellPlan
 {
     /// <summary>Runs have selling to do at all.</summary>
     public static bool Any(Configuration cfg) =>
-        cfg.SellOnRuns && (cfg.SellList.Any(r => r.Active) || cfg.CategoryRules.Any(c => c.Active) || cfg.VendorJunk);
+        cfg.SellOnRuns && (cfg.SellList.Any(r => r.Active) || cfg.CategoryRules.Any(c => c.Active) || cfg.EverythingElse.Active || cfg.VendorJunk);
+
+    /// <summary>Kinds of items people carry to use: medicine, meals, materia, crystals and fishing tackle (ItemUICategory rows).</summary>
+    private static readonly HashSet<uint> Supplies = new() { 33, 44, 46, 58, 59 };
+
+    /// <summary>
+    /// "Everything else" may sell it: no other rule mentions it. One that's switched off, or covers only the other quality,
+    /// still counts as a mention, and so does being marked for the NPC. Gear and supplies only when you said so.
+    /// </summary>
+    public static bool ElseCovers(Configuration cfg, uint itemId, uint category, bool isGear) =>
+        cfg.EverythingElse.Active && category != 0 && !cfg.NeverSell.Contains(itemId) && !cfg.VendorList.Contains(itemId) &&
+        !cfg.SellList.Any(r => r.ItemId == itemId) && !cfg.CategoryRules.Any(c => c.Category == category) &&
+        (cfg.ElseGear || !isGear) && (cfg.ElseSupplies || !Supplies.Contains(category));
+
+    /// <summary>Stock protection: what the broad rules leave alone, whatever it's worth.</summary>
+    public static bool Protected(Configuration cfg, StockItem item, Func<uint, int> seals, out string why)
+    {
+        why = "";
+        if (cfg.KeepCrafted && item.Crafted) why = "Kept: you crafted it (Stock protection)";
+        else if (cfg.KeepGearsetItems && item.InGearset) why = "Kept: it's in one of your gear sets";
+        else if (cfg.KeepGearSeals > 0 && item.IsGear && seals(item.ItemId) is var s && s >= cfg.KeepGearSeals)
+            why = $"Kept: worth {s:N0} GC seals (Stock protection)";
+        return why.Length > 0;
+    }
 
     /// <summary>Listings of this item (this quality) up right now, over all retainers.</summary>
     public static int ListingsUp(Configuration cfg, uint itemId, bool hq) =>
@@ -45,22 +68,16 @@ public static class SellPlan
             var rule = cfg.RuleFor(item.ItemId, item.Hq);
             var cat = rule == null ? cfg.CategoryRules.FirstOrDefault(c => c.Active && c.Category == item.Category && c.Category != 0) : null;
             bool vendorPick = cfg.VendorJunk && item.NpcPrice > 0 && (!cfg.VendorOnlyListed || cfg.VendorList.Contains(item.ItemId));
+            // Last of all "Everything else". What "Vendor junk" would sell to the NPC anyway still goes there.
+            if (rule == null && cat == null && item.Marketable && ElseCovers(cfg, item.ItemId, item.Category, item.IsGear) &&
+                !(vendorPick && worth(item.ItemId)?.For(item.Hq) < cfg.VendorUnder)) cat = cfg.EverythingElse;
             if (rule == null && cat == null && !vendorPick) continue;
 
             SellAction Wait(string why) => new(SellKind.Wait, item, 0, 0, 0, 0, rule, cat, why);
 
             if (cfg.NeverSell.Contains(item.ItemId)) { plan.Add(Wait("You marked it never to sell")); continue; }
             // Stock protection guards against the broad rules; an item you put on the sell list yourself is meant to go.
-            if (rule == null)
-            {
-                if (cfg.KeepCrafted && item.Crafted) { plan.Add(Wait("Kept: you crafted it (Stock protection)")); continue; }
-                if (cfg.KeepGearsetItems && item.InGearset) { plan.Add(Wait("Kept: it's in one of your gear sets")); continue; }
-                if (cfg.KeepGearSeals > 0 && item.IsGear && seals(item.ItemId) is var s && s >= cfg.KeepGearSeals)
-                {
-                    plan.Add(Wait($"Kept: worth {s:N0} GC seals (Stock protection)"));
-                    continue;
-                }
-            }
+            if (rule == null && Protected(cfg, item, seals, out var kept)) { plan.Add(Wait(kept)); continue; }
             if (Stock.IsSaddlebag(item.Stacks[0].Container) && !cfg.SellFromSaddlebag) continue;
 
             if (rule != null || cat != null)
@@ -76,7 +93,11 @@ public static class SellPlan
                     if (w < cat.MinReference) continue;                         // not worth listing: not part of the category rule
                 }
                 // Too cheap to be worth a market slot: to the NPC instead. Not with a fixed price or a Keep of your own.
-                if (keep == 0 && rule?.Fixed is not > 0 && TooCheap(cfg, worth(item.ItemId)?.For(item.Hq), item.NpcPrice, out var cheap))
+                var known = worth(item.ItemId);
+                string cheap = "";
+                if (keep == 0 && rule?.Fixed is not > 0 &&
+                    (TooCheap(cfg, known?.For(item.Hq), item.NpcPrice, out cheap) ||
+                     TooSlow(cfg, known?.For(item.Hq), known?.LastSold, known?.Seen, rule?.Floor ?? 0, item.NpcPrice, out cheap)))
                 {
                     plan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, rule, cat, cheap));
                     continue;
@@ -102,7 +123,10 @@ public static class SellPlan
             plan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, null, null,
                                     $"To the NPC for {item.NpcPrice * item.Quantity:N0} gil"));
         }
-        return plan;
+        // "Everything else" only gets the slots the other rules leave, its most valuable items first.
+        bool isElse(SellAction a) => ReferenceEquals(a.Category, cfg.EverythingElse);
+        return plan.OrderBy(a => isElse(a) ? 1 : 0)
+                   .ThenByDescending(a => isElse(a) ? (long)(worth(a.Item.ItemId)?.For(a.Item.Hq) ?? 0) * Math.Max(1, a.Lot) : 0).ToList();
     }
 
     /// <summary>
@@ -213,15 +237,17 @@ public static class SellPlan
     /// With "Too cheap to list" on: one sells for so little (or so little over the NPC price) that an NPC should have it.
     /// Never for an item an NPC won't buy, or one with no known price. <paramref name="why"/> says so in words.
     /// </summary>
-    public static bool TooCheap(Configuration cfg, int? worth, int npcPrice, out string why)
+    /// <param name="verb">"Goes" when the price is today's rather than the usual one.</param>
+    public static bool TooCheap(Configuration cfg, int? worth, int npcPrice, out string why, string verb = "Sells")
     {
         why = "";
         if (!cfg.CheapToNpc || npcPrice <= 0 || worth is not int w) return false;
         int measure = cfg.CheapByProfit ? w - npcPrice : w;
         if (measure >= cfg.CheapUnder) return false;
-        why = cfg.CheapByProfit
-            ? $"Sells for {w:N0}, only {measure:N0} more than an NPC pays ({npcPrice:N0}): to the NPC"
-            : $"Sells for only {w:N0}: to the NPC for {npcPrice:N0} each";
+        string now = verb == "Goes" ? " right now" : "";
+        why = !cfg.CheapByProfit ? $"{verb} for only {w:N0}{now}: to the NPC for {npcPrice:N0} each"
+            : measure <= 0 ? $"{verb} for {w:N0}{now}, no more than an NPC pays ({npcPrice:N0}): to the NPC"
+            : $"{verb} for {w:N0}{now}, only {measure:N0} more than an NPC pays ({npcPrice:N0}): to the NPC";
         return true;
     }
 
@@ -230,14 +256,85 @@ public static class SellPlan
     /// Goes by what the item usually sells for, or by the listing's own price when that isn't known. Listings of items
     /// no rule covers, with a fixed price, or with a Keep are left alone.
     /// </summary>
-    public static bool CheapListing(Configuration cfg, SavedListing l, int? usual, int npcPrice, uint category, out string why)
+    public static bool CheapListing(Configuration cfg, SavedListing l, int? usual, int npcPrice, uint category, out string why,
+                                    DateTime? lastSold = null, DateTime? seen = null)
     {
         why = "";
         if (!cfg.CheapToNpc || cfg.NeverSell.Contains(l.ItemId)) return false;
         var rule = cfg.RuleFor(l.ItemId, l.IsHq);
         if (rule != null) { if (rule.Fixed > 0 || rule.Keep > 0) return false; }
-        else if (category == 0 || cfg.CategoryRules.FirstOrDefault(c => c.Active && c.Category == category) is not { Keep: 0 }) return false;
-        return TooCheap(cfg, usual ?? l.Price, npcPrice, out why);
+        else if (category == 0) return false;
+        else if (cfg.CategoryRules.FirstOrDefault(c => c.Active && c.Category == category) is { } cat) { if (cat.Keep > 0) return false; }
+        // "Everything else" covers nearly all you own, so it only takes down what it put up itself.
+        else if (cfg.EverythingElse.Keep > 0 || !cfg.ElseListed.Contains(Configuration.Key(l.ItemId, l.IsHq)) ||
+                 !ElseCovers(cfg, l.ItemId, category, false)) return false;
+        if (TooCheap(cfg, usual ?? l.Price, npcPrice, out why)) return true;
+        if (TooSlow(cfg, usual ?? l.Price, lastSold, seen, rule?.Floor ?? 0, npcPrice, out why)) return true;
+        if (Unsold(cfg, usual ?? l.Price, l.FirstSeen, rule?.Floor ?? 0, npcPrice, out why)) return true;
+        // By today's price only while that's still today's.
+        bool recent = l.LastChecked is { } at && DateTime.Now - at < TimeSpan.FromHours(6);
+        return recent && TooCheapNow(cfg, usual ?? l.Price, l.Lowest, rule?.Floor ?? 0, npcPrice, out why);
+    }
+
+    /// <summary>
+    /// With "Also go by today's price" on: it would be listed for too little right now (see <see cref="TooCheap"/>), whatever
+    /// it usually sells for. <paramref name="lowest"/> is the cheapest listing that counts; without one there's no price today.
+    /// Your floor for it stands, and so does the cap: an NPC sale can't be undone, so a few silly listings mustn't send
+    /// something there that's usually worth a lot.
+    /// </summary>
+    public static bool TooCheapNow(Configuration cfg, int? usual, int? lowest, int floor, int npcPrice, out string why)
+    {
+        why = "";
+        if (!cfg.CheapByNow || lowest is not (> 0 and int lo)) return false;
+        if (cfg.CheapNowCap > 0 && usual > cfg.CheapNowCap) return false;
+        return TooCheap(cfg, Math.Max(floor, Math.Max(1, lo - Math.Max(1, cfg.UndercutAmount))), npcPrice, out why, "Goes");
+    }
+
+    /// <summary>The same for a new lot. Not with a fixed price or a Keep of your own, as in the plan.</summary>
+    public static bool NewLotTooCheapNow(Configuration cfg, SellAction a, int? usual, int? lowest, out string why)
+    {
+        why = "";
+        return a.Fixed <= 0 && (a.Rule?.Keep ?? a.Category?.Keep ?? 0) <= 0 && TooCheapNow(cfg, usual, lowest, a.Floor, a.Item.NpcPrice, out why);
+    }
+
+    /// <summary>What "nobody's buying it" and "mine didn't sell" both need: an NPC buys it, you gave it no floor, and it's under the cap.</summary>
+    private static bool MayGiveUpOn(Configuration cfg, int? usual, int floor, int npcPrice) =>
+        cfg.CheapToNpc && npcPrice > 0 && floor <= 0 && usual is int u && (cfg.CheapNowCap <= 0 || u <= cfg.CheapNowCap);
+
+    private static string Days(double days) => (int)days == 1 ? "1 day" : $"{(int)days} days";
+
+    /// <summary>
+    /// With "Nobody's buying it" on: the newest sale on your world (either quality) was too many days ago.
+    /// <paramref name="seen"/> is when the sales were looked at: more than a day ago doesn't count, as someone may have bought
+    /// one since. Neither does an item with no known sale.
+    /// </summary>
+    public static bool TooSlow(Configuration cfg, int? usual, DateTime? lastSold, DateTime? seen, int floor, int npcPrice, out string why)
+    {
+        why = "";
+        if (!cfg.CheapSlow || !MayGiveUpOn(cfg, usual, floor, npcPrice)) return false;
+        if (lastSold is not { } last || seen is not { } at || DateTime.Now - at > TimeSpan.FromDays(1)) return false;
+        double days = (at - last).TotalDays;
+        if (days < Math.Max(1, cfg.CheapSlowDays)) return false;
+        why = $"Nobody bought one in {Days(days)}: to the NPC for {npcPrice:N0} each";
+        return true;
+    }
+
+    /// <summary>The same for a new lot, by the sales the game just showed.</summary>
+    public static bool NewLotTooSlow(Configuration cfg, SellAction a, int? usual, DateTime? lastSold, out string why)
+    {
+        why = "";
+        return a.Fixed <= 0 && (a.Rule?.Keep ?? a.Category?.Keep ?? 0) <= 0 && TooSlow(cfg, usual, lastSold, DateTime.Now, a.Floor, a.Item.NpcPrice, out why);
+    }
+
+    /// <summary>With "Mine didn't sell" on: your own listing has been up too many days (a reprice doesn't start it over).</summary>
+    public static bool Unsold(Configuration cfg, int? usual, DateTime? up, int floor, int npcPrice, out string why)
+    {
+        why = "";
+        if (!cfg.CheapUnsold || !MayGiveUpOn(cfg, usual, floor, npcPrice) || up is not { } since) return false;
+        double days = (DateTime.Now - since).TotalDays;
+        if (days < Math.Max(1, cfg.CheapUnsoldDays)) return false;
+        why = $"Yours was up {Days(days)} without selling: to the NPC for {npcPrice:N0} each";
+        return true;
     }
 
     private static string FloorKey(ulong retainer, uint itemId, bool hq) => $"{retainer}:{itemId}:{(hq ? 1 : 0)}";

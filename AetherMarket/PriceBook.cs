@@ -9,7 +9,10 @@ using System.Threading.Tasks;
 namespace AetherMarket;
 
 /// <summary>What Universalis says an item goes for on your home world.</summary>
-public sealed record Worth(int? LowestNq, int? LowestHq, int? AverageNq, int? AverageHq, double SalesPerDay, DateTime At)
+/// <param name="LastSold">The newest sale Universalis knows of, either quality.</param>
+/// <param name="Seen">When somebody last sent Universalis this item's market: what it says about sales is only good up to then.</param>
+public sealed record Worth(int? LowestNq, int? LowestHq, int? AverageNq, int? AverageHq, double SalesPerDay, DateTime At,
+                           DateTime? LastSold = null, DateTime? Seen = null)
 {
     /// <summary>The best guess at what one sells for: recent average sale, else the lowest listing.</summary>
     public int? For(bool hq) => hq ? AverageHq ?? LowestHq ?? AverageNq ?? LowestNq : AverageNq ?? LowestNq;
@@ -76,8 +79,9 @@ public static class PriceBook
         catch (Exception ex) { Services.Log.Debug($"PriceBook: {ex.Message}"); }
     }
 
-    private static Worth Read(JsonElement e)
+    internal static Worth Read(JsonElement e)
     {
+        DateTime? lastSold = null;
         var lnq = new List<int>(); var lhq = new List<int>();
         var snq = new List<int>(); var shq = new List<int>();
         if (e.TryGetProperty("listings", out var ls))
@@ -85,9 +89,16 @@ public static class PriceBook
                 (l.GetProperty("hq").GetBoolean() ? lhq : lnq).Add(l.GetProperty("pricePerUnit").GetInt32());
         if (e.TryGetProperty("recentHistory", out var hs))
             foreach (var h in hs.EnumerateArray())
+            {
                 (h.GetProperty("hq").GetBoolean() ? shq : snq).Add(h.GetProperty("pricePerUnit").GetInt32());
+                if (!h.TryGetProperty("timestamp", out var ts) || !ts.TryGetInt64(out var sec)) continue;
+                var sold = DateTimeOffset.FromUnixTimeSeconds(sec).LocalDateTime;
+                if (lastSold == null || sold > lastSold) lastSold = sold;
+            }
+        DateTime? seen = e.TryGetProperty("lastUploadTime", out var lu) && lu.TryGetInt64(out var ms) && ms > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).LocalDateTime : null;
         double velocity = e.TryGetProperty("regularSaleVelocity", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0;
         return new Worth(lnq.Count > 0 ? lnq.Min() : null, lhq.Count > 0 ? lhq.Min() : null,
-                         Pricing.Median(snq), Pricing.Median(shq), velocity, DateTime.Now);
+                         Pricing.Median(snq), Pricing.Median(shq), velocity, DateTime.Now, lastSold, seen);
     }
 }

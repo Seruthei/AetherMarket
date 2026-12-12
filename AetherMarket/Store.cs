@@ -22,6 +22,8 @@ public class SeenSale
 {
     public int Price { get; set; }
     public bool IsHq { get; set; }
+    /// <summary>When it sold (your time), when that's known.</summary>
+    public DateTime? At { get; set; }
 }
 
 /// <summary>The last market snapshot for one of your items (key = "itemId:hq" of your listing).</summary>

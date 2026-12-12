@@ -71,7 +71,7 @@ public static class Report
                                                         .Select(p => $"{p.InternalName} {p.Version}{(p.IsLoaded ? "" : " (off)")}").Distinct()));
         s.AppendLine($"Retainers: {cfg.RetainerNames.Count} ({cfg.RetainersOff.Count} switched off), {cfg.Listings.Values.Sum(l => l.Count)} listings, " +
                      $"{cfg.Flags.Count} flagged, {undercuts} undercut");
-        s.AppendLine($"Sell rules: {cfg.SellList.Count(r => r.Active)} items, {cfg.CategoryRules.Count(c => c.Active)} categories, " +
+        s.AppendLine($"Sell rules: {cfg.SellList.Count(r => r.Active)} items, {cfg.CategoryRules.Count(c => c.Active)} categories{(cfg.EverythingElse.Active ? " and everything else" : "")}, " +
                      $"{cfg.NeverSell.Count} never sold, {cfg.VendorList.Count} for the NPC. The plan now: " +
                      $"{runner.LastPlan.Count(a => a.Kind == SellKind.List)} to list, {runner.LastPlan.Count(a => a.Kind == SellKind.Vendor)} to vendor, " +
                      $"{runner.LastPlan.Count(a => a.Kind == SellKind.Wait)} waiting");

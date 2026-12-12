@@ -40,6 +40,8 @@ public sealed partial class Runner
     {
         lotsLeft.Clear();
         listedNew = vendored = vendorGil = returnedCount = 0;
+        // What "Everything else" put up that isn't listed any more: the next one up may be yours.
+        cfg.ElseListed.RemoveWhere(k => !cfg.Listings.Values.Any(list => list.Any(l => Configuration.Key(l.ItemId, l.IsHq) == k)));
         sellPlan = DoSell ? PlanNow(forRun: true) : new();
         foreach (var a in sellPlan.Where(a => a.Kind == SellKind.List))
             lotsLeft[(a.Item.ItemId, a.Item.Hq)] = a.NewListings;
@@ -86,17 +88,31 @@ public sealed partial class Runner
                                  .Stacks.Where(s => !Stock.IsSaddlebag(s.Container)).OrderByDescending(s => s.Quantity).FirstOrDefault();
                 if (stack is not { Quantity: > 0 } at) { lotsLeft[k] = 0; break; }
                 Status = $"{prefix}{r.Name} · listing {a.Item.Name}";
+                string cheapNow = "";
                 var (price, _, note) = await PutUp(r, at, a.Item.ItemId, a.Item.Hq, a.Item.Name, a.Lot,
                                                    (offers, topSale) =>
                                                    {
                                                        if (offers == null) return (null, "the market board didn't answer");
                                                        var usual = PriceBook.Get(a.Item.ItemId)?.For(a.Item.Hq);
                                                        var lowest = SellPlan.LowestForNew(cfg, offers.Select(o => o.Price), usual ?? (topSale > 0 ? topSale : null), out int tooHigh);
+                                                       // Before the guards: what they'd keep in your bags for being this cheap goes too.
+                                                       var sells = usual ?? (topSale > 0 ? topSale : null);
+                                                       if (SellPlan.NewLotTooCheapNow(cfg, a, sells, lowest, out cheapNow)) return (null, cheapNow);
+                                                       var lastSold = store.Markets.TryGetValue(Configuration.Key(a.Item.ItemId, a.Item.Hq), out var m) ? m.Sales.Max(s => s.At) : null;
+                                                       if (SellPlan.NewLotTooSlow(cfg, a, sells, lastSold, out cheapNow)) return (null, cheapNow);
                                                        return SellPlan.PriceNew(cfg, a, lowest, usual, tooHigh, topSale);
                                                    }, ct);
                 if (price == null)
                 {
                     lotsLeft[k] = 0;
+                    if (cheapNow.Length > 0 && vendored < cfg.VendorCapPerRun &&
+                        Stock.Read(cfg).FirstOrDefault(s => s.ItemId == a.Item.ItemId && s.Hq == a.Item.Hq) is { } left)
+                    {
+                        Services.Log.Information($"{r.Name}: {a.Item.Name} not listed: {cheapNow}");
+                        sellPlan.Add(new SellAction(SellKind.Vendor, left, left.Quantity, left.Quantity, 0, 0, a.Rule, a.Category, cheapNow));
+                        await VendorJunk(r, ct, prefix);
+                        break;
+                    }
                     Services.Log.Information($"{r.Name}: {a.Item.Name} not listed: {note}");
                     CurrentRun?.Entries.Add(new RunEntry
                     {
@@ -105,6 +121,7 @@ public sealed partial class Runner
                     });
                     break;
                 }
+                if (ReferenceEquals(a.Category, cfg.EverythingElse) && cfg.ElseListed.Add(Configuration.Key(a.Item.ItemId, a.Item.Hq))) cfg.Save();
                 lotsLeft[k]--;
                 listedNew++;
             }
@@ -112,8 +129,17 @@ public sealed partial class Runner
     }
 
     /// <summary>A listing that "Too cheap to list" sends to the NPC.</summary>
-    private bool IsCheap(SavedListing l, out string why) =>
-        SellPlan.CheapListing(cfg, l, PriceBook.Get(l.ItemId)?.For(l.IsHq), ItemLookup.NpcPrice(l.ItemId), ItemLookup.Category(l.ItemId), out why);
+    private bool IsCheap(SavedListing l, out string why)
+    {
+        why = "";
+        if (!cfg.CheapToNpc) return false;
+        var w = PriceBook.Get(l.ItemId);
+        return SellPlan.CheapListing(cfg, l, w?.For(l.IsHq), ItemLookup.NpcPrice(l.ItemId), ItemLookup.Category(l.ItemId), out why, w?.LastSold, w?.Seen);
+    }
+
+    /// <summary>Your listings a run would take down and sell to the NPC, and why (for the Sell page).</summary>
+    public List<(string Name, string Why)> ListingsToNpc() =>
+        cfg.Listings.Values.SelectMany(l => l).Select(l => (l.Name, Why: IsCheap(l, out var why) ? why : "")).Where(x => x.Why.Length > 0).ToList();
 
     /// <summary>
     /// Listings on this retainer whose market sat under their floor too long go back to your bags. Listings too cheap to
@@ -125,15 +151,21 @@ public sealed partial class Runner
         foreach (var l in list.Where(l => SellPlan.DueForReturn(cfg, r.Id, l) || IsCheap(l, out _)).ToList())
         {
             bool cheap = IsCheap(l, out var cheapWhy);
+            // No NPC sales left this run: it stays up until the next one, rather than sit in your bags and be listed again.
+            if (cheap && vendored + sellPlan.Where(a => a.Kind == SellKind.Vendor).Sum(a => a.Item.Stacks.Count) >= cfg.VendorCapPerRun) continue;
             await WaitFor(() => GameUi.SellListOrder() is { Count: > 0 }, ct, 2000);
             var order = GameUi.SellListOrder();
             if (order == null) return;
-            int row = Enumerable.Range(0, order.Count).FirstOrDefault(i => GameUi.PeekListing(i) is { } p && p.ItemId == l.ItemId && p.Info.IsHq == l.IsHq, -1);
+            // This very listing if its price tells it apart (the same item can be up at several).
+            int Row(bool samePrice) => Enumerable.Range(0, order.Count).FirstOrDefault(i => GameUi.PeekListing(i) is { } p && p.ItemId == l.ItemId &&
+                                                                                            p.Info.IsHq == l.IsHq && (!samePrice || p.Info.Price == l.Price), -1);
+            int row = Row(true);
+            if (row < 0) row = Row(false);
             if (row < 0) { SellPlan.ForgetFloor(cfg, r.Id, l.ItemId, l.IsHq); continue; }
             var peek = GameUi.PeekListing(row)!.Value;
             Status = $"{prefix}{r.Name} · returning {peek.Info.Name}";
             var problem = await TakeDown(r, row, order[row], l.ItemId, peek.Info,
-                                         cheap ? $"too cheap to keep listed ({cheapWhy.Replace(": to the NPC", "")})"
+                                         cheap ? $"not worth a market slot ({cheapWhy.Split(": to the NPC")[0]})"
                                                : $"the market sat under your floor for {cfg.ReturnAfterDays} days", ct);
             if (problem != null)
             {
@@ -148,6 +180,12 @@ public sealed partial class Runner
             // Now in your bags: to the NPC next, and never back up on the market this run.
             lotsLeft[(l.ItemId, l.IsHq)] = 0;
             var item = Stock.Read(cfg).FirstOrDefault(s => s.ItemId == l.ItemId && s.Hq == l.IsHq);
+            // Whether you crafted it only shows once it's back: Stock protection holds here too.
+            if (item != null && cfg.RuleFor(l.ItemId, l.IsHq) == null && SellPlan.Protected(cfg, item, SealsFor, out var kept))
+            {
+                Services.Log.Information($"{r.Name}: {l.Name} not sold to the NPC. {kept}");
+                continue;
+            }
             if (item != null && !sellPlan.Any(a => a.Kind == SellKind.Vendor && a.Item.ItemId == l.ItemId && a.Item.Hq == l.IsHq))
                 sellPlan.Add(new SellAction(SellKind.Vendor, item, item.Quantity, item.Quantity, 0, 0, cfg.RuleFor(l.ItemId, l.IsHq), null, cheapWhy));
         }

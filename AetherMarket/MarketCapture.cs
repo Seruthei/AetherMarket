@@ -179,7 +179,7 @@ public sealed class MarketCapture : IDisposable
                 if (lockedItemId != 0 && data.ItemId != lockedItemId) return;
                 gotHistory = true;
                 foreach (var h in data.HistoryListings)
-                    sales.Add((data.ItemId, new SeenSale { Price = (int)h.SalePrice, IsHq = h.IsHq }));
+                    sales.Add((data.ItemId, new SeenSale { Price = (int)h.SalePrice, IsHq = h.IsHq, At = h.PurchaseTime.ToLocalTime() }));
             }
         }
         catch (Exception ex)

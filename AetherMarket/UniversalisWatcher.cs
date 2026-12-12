@@ -193,7 +193,7 @@ public sealed class UniversalisWatcher : IDisposable
     {
         seen ??= new();
         if (seen.Count >= needed) return seen;
-        var theirs = history.Where(h => h.Price > 0).Select(h => new SeenSale { Price = h.Price, IsHq = h.Hq }).ToList();
+        var theirs = history.Where(h => h.Price > 0).Select(h => new SeenSale { Price = h.Price, IsHq = h.Hq, At = h.At }).ToList();
         return theirs.Count > seen.Count ? theirs : seen;
     }
 

@@ -416,7 +416,7 @@ public sealed partial class MainWindow : AppWindow
         Entry(Page.SlowSellers, "Slow sellers", FontAwesomeIcon.HourglassHalf);
 
         NavSection("Setup");
-        Entry(Page.SellRules, "Sell rules", FontAwesomeIcon.ListUl, cfg.SellList.Count(r => r.Active) + cfg.CategoryRules.Count(c => c.Active));
+        Entry(Page.SellRules, "Sell rules", FontAwesomeIcon.ListUl, cfg.SellList.Count(r => r.Active) + cfg.CategoryRules.Count(c => c.Active) + (cfg.EverythingElse.Active ? 1 : 0));
         int ruleCount = cfg.Rules.Count(r => r.Value.Kind == ItemRuleKind.Ignore)
                       + cfg.IgnoredOffers.Sum(x => x.Value.Count) + cfg.Approvals.Count;
         Entry(Page.Rules, "Ignores & approvals", FontAwesomeIcon.Ban, ruleCount);

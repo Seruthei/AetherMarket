@@ -20,6 +20,7 @@ public sealed partial class MainWindow
     private string sellSearch = "";
     private List<StockItem> stockShown = new();
     private DateTime stockAt;
+    private List<(string Name, string Why)> toNpc = new();
 
     private void DrawSell(float width)
     {
@@ -30,6 +31,7 @@ public sealed partial class MainWindow
             stockShown = Stock.Read(cfg);
             PriceBook.Want(stockShown.Where(s => s.Marketable).Select(s => s.ItemId));
             runner.PlanNow();
+            toNpc = runner.ListingsToNpc();
         }
         var plan = runner.LastPlan;
 
@@ -49,7 +51,7 @@ public sealed partial class MainWindow
         ImGui.Dummy(new Vector2(0, 4));
 
         // Nothing set up yet: say how to start.
-        if (cfg.SellList.Count == 0 && cfg.CategoryRules.Count == 0 && cfg.VendorList.Count == 0)
+        if (cfg.SellList.Count == 0 && cfg.CategoryRules.Count == 0 && cfg.VendorList.Count == 0 && !cfg.EverythingElse.Active)
         {
             Widgets.BeginCard(width, Theme.Accent);
             Widgets.CardTitle("Getting started", "Runs list nothing of yours until you choose what goes.", FontAwesomeIcon.Lightbulb);
@@ -65,7 +67,7 @@ public sealed partial class MainWindow
 
         int returns = cfg.Listings.Sum(kv => kv.Value.Count(l => SellPlan.DueForReturn(cfg, kv.Key, l)));
         Widgets.BeginCard(width);
-        if (Widgets.Button("Sell now", ButtonKind.Primary, icon: FontAwesomeIcon.Play, enabled: !runner.Running && lists + vend + returns > 0))
+        if (Widgets.Button("Sell now", ButtonKind.Primary, icon: FontAwesomeIcon.Play, enabled: !runner.Running && lists + vend + returns + toNpc.Count > 0))
             runner.Start(ventures: cfg.VenturesDuringRuns, sell: true);
         Widgets.Tip("A full run: reprice everything, then list and vendor what the plan below says. Walks to a bell first if needed.");
         ImGui.SameLine();
@@ -82,6 +84,12 @@ public sealed partial class MainWindow
         }
         ImGui.NewLine();
         if (returns > 0) Widgets.Colored($"{returns} listing{(returns == 1 ? " comes" : "s come")} back to your bags next run: the market sat under {(returns == 1 ? "its" : "their")} floor for {cfg.ReturnAfterDays} days.", Theme.TextMuted, wrap: true);
+        if (toNpc.Count > 0)
+        {
+            Widgets.Colored($"{toNpc.Count} listing{(toNpc.Count == 1 ? " comes" : "s come")} down next run and {(toNpc.Count == 1 ? "goes" : "go")} to an NPC. Hover to see which.", Theme.Teal, wrap: true);
+            if (ImGui.IsItemHovered())
+                Widgets.Tooltip(string.Join("\n", toNpc.Take(20).Select(x => $"{x.Name}: {x.Why.Split(": to the NPC")[0]}")) + (toNpc.Count > 20 ? $"\nand {toNpc.Count - 20} more" : ""));
+        }
         if (!cfg.SellOnRuns) Widgets.Colored("Selling on runs is off (Settings → Selling): runs only reprice.", Theme.Amber, wrap: true);
         Widgets.EndCard();
         ImGui.Dummy(new Vector2(0, 4));
