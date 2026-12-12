@@ -1,10 +1,11 @@
-# AetherMarket
+# AetherMarket: market board selling, undercutting and gil making for FFXIV
 
-A Dalamud plugin for Final Fantasy XIV that sells what's in your bags and keeps your retainers' listings the cheapest on the
-board, with guards that stop a bad price drop instead of dumping your items. **Make gil** finds what's worth crafting,
-gathering, venturing or buying on your world, and the **GC seals** page finds cheap gear to turn in.
+A Dalamud plugin for Final Fantasy XIV (FFXIV) that sells what's in your bags and keeps your retainers' listings the cheapest
+on the market board, with guards that stop a bad price drop instead of dumping your items. **Make gil** finds what's worth
+crafting, gathering, venturing or buying on your world, and the **GC seals** page finds cheap gear to turn in.
 
-**[Join the Discord](https://discord.gg/UsTnrZvrsK)** for help, update news, bug reports and ideas.
+**[Install it](#install)** with one link, or **[join the Discord](https://discord.gg/UsTnrZvrsK)** for help, update news, bug
+reports and ideas.
 
 ![AetherMarket repricing a retainer's listings, with one big price drop held back for approval](images/listings.png)
 
@@ -87,7 +88,8 @@ Nothing, for runs at a summoning bell you've opened yourself. Optional:
 4. Type `/xlplugins`, search for **AetherMarket** and click **Install**.
 5. Open it with `/am`, or just open a summoning bell.
 
-That one link also lists AetherTweaks and AetherDuty, so you only need it once. If you added AetherMarket's own link
+That one link also lists [AetherTweaks](https://github.com/Seruthei/AetherTweaks) (quality-of-life tweaks) and
+[AetherDuty](https://github.com/Seruthei/AetherDuty) (runs duties on a loop), so you only need it once. If you added AetherMarket's own link
 before, you can remove it so nothing shows up twice.
 
 Turn off any other undercut or selling plugin first, so they don't both act at the bell. If you use AetherTweaks, turn off
