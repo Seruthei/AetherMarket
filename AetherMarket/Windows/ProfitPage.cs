@@ -239,12 +239,17 @@ internal static class ProfitPage
         dl.AddRectFilled(p, artMax, Theme.U32(Theme.Alpha(tint, hover ? 0.16f : 0.11f)), round, ImDrawFlags.RoundCornersTop);
         dl.AddLine(new Vector2(p.X, artMax.Y), artMax, Theme.U32(Theme.Alpha(tint, 0.45f)), 1f);
 
-        // A soft glow behind the icon, which lifts a little on hover.
+        // A soft glow behind the icon, which lifts a little on hover. It breathes slowly (about four seconds), each ring
+        // a little after the one inside it, so light seems to drift outward. All tiles breathe together. 0.5 = holding still.
         var center = p + new Vector2(w / 2, artH / 2 - (hover ? Theme.Px(2) : 0));
+        float Breath(float behind) => Looks.Motion ? 0.5f + 0.5f * MathF.Sin((float)(ImGui.GetTime() * 1.6 % Math.Tau) - behind) : 0.5f;
         for (int ring = 5; ring >= 1; ring--)
-            dl.AddCircleFilled(center, Theme.Px(14 + ring * 7), Theme.U32(Theme.Alpha(tint, 0.035f + (hover ? 0.01f : 0))), 40);
+        {
+            float b = Breath(ring * 0.55f);
+            dl.AddCircleFilled(center, Theme.Px(14 + ring * 7 + (b - 0.5f) * 3), Theme.U32(Theme.Alpha(tint, 0.018f + 0.034f * b + (hover ? 0.015f : 0))), 40);
+        }
         dl.AddCircleFilled(center, Theme.Px(27), Theme.U32(Theme.Alpha(Theme.WindowBg, 0.55f)), 40);
-        dl.AddCircle(center, Theme.Px(27), Theme.U32(Theme.Alpha(tint, 0.55f)), 40, 1.5f);
+        dl.AddCircle(center, Theme.Px(27), Theme.U32(Theme.Alpha(tint, 0.40f + 0.30f * Breath(0) + (hover ? 0.15f : 0))), 40, 1.5f);
         Fonts.Icon(dl, t.Icon, center, tint, 1.9f);
 
         // Two small sparkles, placed by the tool so each tile looks a little different.
@@ -434,6 +439,38 @@ internal static class ProfitPage
 
     // ---------------------------------------------------------------- retainers
 
+    private static DateTime? workingSince;
+    private static DateTime? workedAt;
+    private static float workingShown;
+
+    /// <summary>
+    /// Continues the line with a note and puts a bar under it, from the moment something changes until the new suggestions
+    /// are in (and a moment at full, so a quick one is seen too). The bar's space is always taken, so nothing moves.
+    /// </summary>
+    private static void DrawWorking(ProfitBoard board)
+    {
+        var now = DateTime.Now;
+        if (board.Working)
+        {
+            if (workingSince == null || workedAt != null) (workingSince, workingShown) = (now, 0);
+            workedAt = null;
+        }
+        else if (workingSince != null)
+        {
+            workedAt ??= now;
+            if (now - workedAt > TimeSpan.FromMilliseconds(350)) workingSince = workedAt = null;
+        }
+        if (workingSince is not { } since) { ImGui.Dummy(new Vector2(Widgets.CardInnerWidth, 4)); return; }
+
+        ImGui.SameLine(0, Theme.Px(18));
+        ImGui.AlignTextToFramePadding();
+        Widgets.Colored(workedAt != null ? "Updated" : "Updating suggestions…", Theme.Accent);
+        // Real progress while prices are downloading, else it just keeps moving.
+        float part = workedAt != null ? 1 : board.ShowBusy && board.Progress > 0 ? board.Progress : 0.9f * (1 - MathF.Exp(-2.5f * (float)(now - since).TotalSeconds));
+        workingShown = Math.Max(workingShown, part);
+        Widgets.ProgressBar(workingShown, Widgets.CardInnerWidth, 4, Theme.Accent);
+    }
+
     private static void DrawRetainers(ProfitBoard board, float width)
     {
         var s = board.Settings(ToolId.Retainers);
@@ -446,6 +483,12 @@ internal static class ProfitPage
             Widgets.Colored("Runs send a retainer on a Quick Exploration unless you press Use this. Your retainers share what sells in a day, so they aren't all told to bring back the same thing. " +
                             "For something else, click a retainer's name and pick from its list below.", Theme.TextMuted, wrap: true);
             if (!board.RunsDoVentures) Widgets.Colored("Runs don't do ventures right now (Settings → Ventures and retainers), only the Ventures button does.", Theme.Amber, wrap: true);
+            int share = board.VentureSharePercent;
+            if (Widgets.NumberField("% of an item's daily sales, then suggest something else##vshare", ref share, 1, 100, Theme.Px(50))) board.VentureSharePercent = share;
+            Widgets.Tip("Other people sell the same items, so your retainers won't get all of a day's sales.\n" +
+                        "E.g. an item sells 60 a day. At 50%, once your retainers bring back 30 a day between them, the next one gets a different suggestion. At 25%, that's after 15.\n" +
+                        "Lower spreads your retainers over more items. Counts one trip a day for each retainer, and the ventures you chose yourself.");
+            DrawWorking(board);
             if (Widgets.SmallButton("Use all of these")) board.ChooseAll();
             Widgets.Tip("Every retainer gets the venture shown next to it, from its next visit on. It stays that way until you change it, also when prices change.");
             if (board.AnyChosen)

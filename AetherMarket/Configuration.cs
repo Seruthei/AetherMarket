@@ -208,6 +208,8 @@ public partial class Configuration : IPluginConfiguration
     public bool VenturesDuringRuns { get; set; } = true;
     /// <summary>Retainer ID → the venture runs send it on (RetainerTask row). Not in here: Quick Exploration.</summary>
     public Dictionary<ulong, uint> RetainerVentures { get; set; } = new();
+    /// <summary>Venture suggestions fill at most this % of an item's daily sales: other people sell it too.</summary>
+    public int VentureSharePercent { get; set; } = 50;
     /// <summary>Send retainers with no venture at all on a Quick Exploration too (not just finished ones).</summary>
     public bool AssignIdleRetainers { get; set; } = true;
     /// <summary>Color the game's Ventures window by what makes the open retainer the most gil.</summary>

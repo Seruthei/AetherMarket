@@ -46,8 +46,9 @@ public sealed record RetainerProfile(ulong Id, string Name, RetainerKind Kind, i
 /// <param name="Combat">Your highest fighting level.</param>
 /// <param name="Places">Regions you can go shopping in, your own first. Selling is always on your home world.</param>
 /// <param name="Chosen">Retainer ID → the venture you chose for it (not in here: Quick Exploration).</param>
+/// <param name="VentureShare">How much of an item's daily sales your retainers may bring back together (0.5 = half).</param>
 public sealed record PlayerInfo(string World, string DataCenter, int[] CraftLevels, int Miner, int Botanist, int Company, int Rank, List<RetainerProfile> Retainers,
-                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null, IReadOnlyDictionary<ulong, uint>? Chosen = null)
+                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null, IReadOnlyDictionary<ulong, uint>? Chosen = null, double VentureShare = 1)
 {
     public string[] Shops => Places ?? Array.Empty<string>();
 }
@@ -411,7 +412,10 @@ public sealed class ProfitTools
         return (v.Quantity[tier], tier);
     }
 
-    /// <summary>The share of one trip's haul your world buys in a day, after what your other retainers already bring back.</summary>
+    /// <summary>
+    /// The share of one trip's haul your world buys in a day, after what your other retainers already bring back.
+    /// perDay is the part of the daily sales you want to fill (VentureShare), not all of them.
+    /// </summary>
     private static double SellsShare(int qty, double perDay, double taken) =>
         Math.Min(1, Math.Max(taken > 0 ? 0 : 0.01, perDay - taken) / qty);
 
@@ -428,9 +432,9 @@ public sealed class ProfitTools
         double each = net / (double)Math.Max(1, v.Cost), days = qty / Math.Max(0.01, q.DayNq);
 
         // The score is gil a venture really turns into: less for what would take more than a day to sell.
-        var row = Row(v.Item, able ? each * SellsShare(qty, q.DayNq, taken) : -1, $"{qty}× for {v.Cost} venture{(v.Cost == 1 ? "" : "s")} · {v.Minutes} min");
+        var row = Row(v.Item, able ? each * SellsShare(qty, q.DayNq * me.VentureShare, taken) : -1, $"{qty}× for {v.Cost} venture{(v.Cost == 1 ? "" : "s")} · {v.Minutes} min");
         row.Venture = v.Id;
-        if (taken > 0) row.Tags.Add(new("OTHERS BRING THIS", Tone.Warn, $"Your other retainers already bring back {taken:N0} of the {Speed(q.DayNq)} your world buys a day."));
+        if (taken > 0) row.Tags.Add(new("OTHERS BRING THIS", Tone.Warn, $"Your other retainers already bring back {taken:N0} of the {Speed(q.DayNq)} your world buys a day" + (me.VentureShare < 1 ? $" (you want at most {me.VentureShare:P0})." : ".")));
         if (!gathered) row.Tags.Add(new("NOT GATHERED", Tone.Warn, "Retainers can only fetch what you've gathered yourself at least once."));
         if (!geared) row.Tags.Add(new("NEEDS GEAR", Tone.Warn, $"Wants {v.Required} {(combat ? "average item level" : "gathering")}; {r.Name} has {gate}."));
         if (days > 1) row.Tags.Add(new($"{days:0.#} DAYS TO SELL", Tone.Warn, $"{qty} at once is more than your world buys in a day ({Speed(q.DayNq)})."));
@@ -484,7 +488,7 @@ public sealed class ProfitTools
             (VentureInfo V, int Qty, double Each, double PerDay) pick = default;
             for (int i = 0; i < open.Count; i++)
                 foreach (var t in open[i].Trips)
-                    if (t.Each * SellsShare(t.Qty, t.PerDay, taken.GetValueOrDefault(t.V.Item)) is var worth && worth > best) (best, who, pick) = (worth, i, t);
+                    if (t.Each * SellsShare(t.Qty, t.PerDay * me.VentureShare,taken.GetValueOrDefault(t.V.Item)) is var worth && worth > best) (best, who, pick) = (worth, i, t);
             if (who < 0) break;                                              // nothing left that sells
             Give(open[who].R, pick.V!, pick.Qty);
             open.RemoveAt(who);

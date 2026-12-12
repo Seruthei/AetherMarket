@@ -46,6 +46,8 @@ public sealed class ProfitBoard : IDisposable
 
     public bool FarRegions => cfg.FarRegions;
     public bool Busy { get; private set; }
+    /// <summary>A change is waiting to be worked out, or being worked out right now.</summary>
+    public bool Working => Busy || startAt != null;
     private DateTime busySince;
     /// <summary>Busy for long enough to say so. Recalculating with prices already here takes a blink, and would only flicker.</summary>
     public bool ShowBusy => Busy && DateTime.Now - busySince > TimeSpan.FromMilliseconds(500);
@@ -329,7 +331,7 @@ public sealed class ProfitBoard : IDisposable
         var places = (cfg.FarRegions ? new[] { region, "Europe", "Oceania" } : new[] { region }).Where(p => p.Length > 0).Distinct().ToArray();
         return new PlayerInfo(ps.HomeWorld.Value.Name.ExtractText(), DataCenters.NameOf(ps.HomeWorld.Value.Name.ExtractText()),
                               Enumerable.Range(8, 8).Select(j => Level((uint)j)).ToArray(), Level(16), Level(17), company, rank, Retainers(), NotGathered(), combat, places,
-                              new Dictionary<ulong, uint>(cfg.RetainerVentures));
+                              new Dictionary<ulong, uint>(cfg.RetainerVentures), VentureSharePercent / 100.0);
     }
 
     public List<RetainerProfile> Retainers()
@@ -343,6 +345,13 @@ public sealed class ProfitBoard : IDisposable
     /// <summary>Runs do ventures at all.</summary>
     public bool RunsDoVentures => cfg.VenturesDuringRuns;
     public bool AnyChosen => cfg.RetainerVentures.Count > 0;
+
+    /// <summary>How much of an item's daily sales your retainers should bring back together, 1 to 100%.</summary>
+    public int VentureSharePercent
+    {
+        get => Math.Clamp(cfg.VentureSharePercent, 1, 100);
+        set { cfg.VentureSharePercent = value; Changed(); }
+    }
 
     /// <summary>The venture you chose for this retainer, 0 = Quick Exploration.</summary>
     public uint Chosen(ulong retainer) => cfg.RetainerVentures.GetValueOrDefault(retainer);
