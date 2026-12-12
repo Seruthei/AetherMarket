@@ -47,8 +47,10 @@ public sealed record RetainerProfile(ulong Id, string Name, RetainerKind Kind, i
 /// <param name="Places">Regions you can go shopping in, your own first. Selling is always on your home world.</param>
 /// <param name="Chosen">Retainer ID → the venture you chose for it (not in here: Quick Exploration).</param>
 /// <param name="VentureShare">How much of an item's daily sales your retainers may bring back together (0.5 = half).</param>
+/// <param name="GapDays">Warn about an item that went this many days without a sale in the last 30 (0 = don't).</param>
 public sealed record PlayerInfo(string World, string DataCenter, int[] CraftLevels, int Miner, int Botanist, int Company, int Rank, List<RetainerProfile> Retainers,
-                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null, IReadOnlyDictionary<ulong, uint>? Chosen = null, double VentureShare = 1)
+                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null, IReadOnlyDictionary<ulong, uint>? Chosen = null, double VentureShare = 1,
+                                int GapDays = 7)
 {
     public string[] Shops => Places ?? Array.Empty<string>();
 }
@@ -96,6 +98,8 @@ public sealed class ToolRow
     public List<Tag> Tags = new();
     public List<Detail> Details = new();
     public List<Spot> Spots = new();
+    /// <summary>What you'd be selling on your own world: their last month of sales is worth a look.</summary>
+    public List<(uint Item, bool Hq)> Sells = new();
 }
 
 public sealed class ToolResult
@@ -144,14 +148,35 @@ public sealed class ProfitTools
     private static Cell Money(double v, Tone tone = Tone.Muted) => new(v, v == 0 ? "–" : Gil(v), tone);
     private static Cell PerDay(double v) => new(v, Speed(v), v < 1 ? Tone.Warn : Tone.Muted);
 
-    /// <summary>Warnings about prices that shouldn't be taken at face value.</summary>
-    private static void Warn(ToolRow row, int min, double avg, double perDay)
+    // Tags say what's wrong in words that make sense without the tooltip.
+    private const string Slow = "SLOW TO SELL";
+
+    /// <summary>A long stretch without a sale in the last month, for whichever of the things you'd sell has the longest. Goes first: only three tags fit.</summary>
+    private void WarnGap(ToolRow row, PlayerInfo me)
     {
+        if (me.GapDays <= 0) return;
+        var worst = row.Sells.Select(x => (x.Item, Month: market.Month(me.World, x.Item, x.Hq))).Where(x => x.Month != null).OrderByDescending(x => x.Month!.GapDays).FirstOrDefault();
+        if (worst.Month is not { } m || m.GapDays < me.GapDays) return;
+        int days = (int)m.GapDays;
+        row.Tags.Insert(0, new($"{days}-DAY GAP IN SALES", Tone.Warn,
+            $"{(worst.Item == row.Item ? "" : data.Name(worst.Item) + ": ")}{m.Sales} sale{(m.Sales == 1 ? "" : "s")} on {me.World} in the last {SaleMonth.Days} days, with {days} days in a row without one. " +
+            "Sold/day only counts the last 4 days, so yours may take longer than it looks."));
+    }
+
+    /// <summary>Warnings about prices that shouldn't be taken at face value.</summary>
+    private void Warn(ToolRow row, PlayerInfo me, uint item, bool hq, int min, double avg, double perDay)
+    {
+        row.Sells.Add((item, hq));
+        WarnGap(row, me);
+        // The price comes from the last 4 days. Well above the month's usual means it may fall back.
+        int sale = Quote.Expected(min, avg);
+        if (market.Month(me.World, item, hq) is { Sales: >= 5 } month && sale >= month.Usual * 1.5 && sale - month.Usual >= 1000)
+            row.Tags.Add(new("ABOVE USUAL PRICE", Tone.Warn, $"Priced at {Gil(sale)} from the last 4 days, but over the last 30 it usually went for around {Gil(month.Usual)}. It may drop back."));
         if (min > 0 && avg > 0 && min >= avg * 4 && min - avg >= 20000)
-            row.Tags.Add(new("PRICED HIGH", Tone.Warn, $"Listings start at {Gil(min)}, well over the {Gil(avg)} it actually goes for, so the sale average is used instead."));
+            row.Tags.Add(new("OTHERS ASK TOO MUCH", Tone.Warn, $"Other sellers start at {Gil(min)}, but it really sells for about {Gil(avg)}. The profit here counts on the {Gil(avg)}."));
         else if (min > 0 && avg > 0 && min * 4 <= avg)
-            row.Tags.Add(new("LOW LISTING", Tone.Warn, $"One is up at {Gil(min)}, far below its usual {Gil(avg)}. Expect more once that one sells."));
-        if (perDay is > 0 and < 1) row.Tags.Add(new("SLOW", Tone.Warn, "Fewer than one sells a day: yours may wait a while."));
+            row.Tags.Add(new("SOMEONE'S SELLING CHEAP", Tone.Warn, $"One is up at {Gil(min)}, far below its usual {Gil(avg)}. Expect more once that one sells."));
+        if (perDay is > 0 and < 1) row.Tags.Add(new(Slow, Tone.Warn, "Fewer than one sells a day: yours may wait a while."));
     }
 
     // ------------------------------------------------------------------ which prices are needed
@@ -176,6 +201,9 @@ public sealed class ProfitTools
 
     /// <summary>Tools where something is bought on the market first, so other worlds and regions matter.</summary>
     public static bool Shops(ToolId t) => t is ToolId.Crafting or ToolId.Leves or ToolId.Coffers or ToolId.Desynth or ToolId.Doman or ToolId.Maps;
+
+    /// <summary>Tools whose result is sold on your own world, so how steadily it sells matters.</summary>
+    public static bool SellsAtHome(ToolId t) => t is not (ToolId.Leves or ToolId.Doman or ToolId.Maps);
 
     /// <summary>Tools where your levels, rank or gear decide what you can do.</summary>
     public static bool Limited(ToolId t) => t is ToolId.Crafting or ToolId.Leves or ToolId.Gathering or ToolId.Drops or ToolId.Retainers or ToolId.NpcFlips or ToolId.Seals or ToolId.GatherMaps;
@@ -310,8 +338,14 @@ public sealed class ProfitTools
             NeedsLevel(row, r.Level, me.CraftLevels[r.Job], ProfitData.CraftJobs[r.Job]);
             if (trips.Count > 0) row.Tags.Add(new(trips.Count == 1 ? "1 OTHER WORLD" : $"{trips.Count} OTHER WORLDS", Tone.Muted, $"Cheapest with materials from {string.Join(", ", trips)}. Click the row for what to buy where."));
             if (hq) row.Tags.Add(new("HQ", Tone.Good, "Priced as high quality. Turn off \"Sell as HQ\" to see normal quality."));
-            Warn(row, hq ? q.MinHq : q.MinNq, hq ? q.AvgHq : q.AvgNq, day);
-            if (pct > 500 || (sale > 5_000_000 && day < 1)) row.Tags.Add(new("CHECK", Tone.Warn, "Unusually high: look at the sale history yourself before you buy anything for it."));
+            Warn(row, me, r.Result, hq, hq ? q.MinHq : q.MinNq, hq ? q.AvgHq : q.AvgNq, day);
+            if (pct > 500) row.Tags.Add(new("PROFIT LOOKS TOO GOOD", Tone.Warn, $"A {pct:N0}% return is rare. One odd sale can cause it, so look at the sale history yourself before you buy materials."));
+            else if (sale > 5_000_000 && day < 1)
+            {
+                // Says the same as the slow tag and more, so it takes its place.
+                row.Tags.RemoveAll(t => t.Text == Slow);
+                row.Tags.Add(new("EXPENSIVE AND SLOW", Tone.Warn, "Sells for over 5 million, but less than once a day. Look at the sale history yourself before you buy materials: your gil could be tied up for a while."));
+            }
             row.Cells = new[] { Money(profit, Tone.Good), new Cell(pct, $"{pct:N0}%"), Money(cost), Money(sale, Tone.Normal), PerDay(day), new Cell(r.Level, r.Level.ToString()) };
             row.Details = parts;
             res.Rows.Add(row);
@@ -352,7 +386,7 @@ public sealed class ProfitTools
             var row = Row(map, worth * Math.Min(1, q.DayNq) - (level > own ? 1e12 : 0), "Miner or botanist");
             NeedsLevel(row, level, own, "best gatherer");
             if (q.DayNq <= 0) row.Tags.Add(new("NO RECENT SALES", Tone.Warn, "None sold on your world in the last 4 days."));
-            Warn(row, q.MinNq, q.AvgNq, q.DayNq);
+            Warn(row, me, row.Item, false, q.MinNq, q.AvgNq, q.DayNq);
             row.Cells = new[] { Money(worth, Tone.Good), PerDay(q.DayNq), Money(q.MinNq), new Cell(level, level.ToString()) };
             res.Rows.Add(row);
         }
@@ -395,7 +429,7 @@ public sealed class ProfitTools
         if (worth <= 0 || worth < s.MinValue || q.DayNq < s.MinPerDay) return null;
         // Going out for something is a stack at a time, so being able to sell a stack a day is what counts.
         var row = Row(item, worth * Math.Min(q.DayNq, 99), sub);
-        Warn(row, q.MinNq, q.AvgNq, q.DayNq);
+        Warn(row, me, row.Item, false, q.MinNq, q.AvgNq, q.DayNq);
         row.Cells = new[] { Money(worth, Tone.Good), PerDay(q.DayNq), Money(q.MinNq), last };
         res.Rows.Add(row);
         return row;
@@ -438,7 +472,7 @@ public sealed class ProfitTools
         if (!gathered) row.Tags.Add(new("NOT GATHERED", Tone.Warn, "Retainers can only fetch what you've gathered yourself at least once."));
         if (!geared) row.Tags.Add(new("NEEDS GEAR", Tone.Warn, $"Wants {v.Required} {(combat ? "average item level" : "gathering")}; {r.Name} has {gate}."));
         if (days > 1) row.Tags.Add(new($"{days:0.#} DAYS TO SELL", Tone.Warn, $"{qty} at once is more than your world buys in a day ({Speed(q.DayNq)})."));
-        Warn(row, q.MinNq, q.AvgNq, q.DayNq);
+        Warn(row, me, row.Item, false, q.MinNq, q.AvgNq, q.DayNq);
         row.Cells = new[] { Money(Math.Round(each), Tone.Good), Money(net), Money(q.ProvenNq, Tone.Normal), PerDay(q.DayNq), new Cell(v.Level, v.Level.ToString()) };
         string unit = combat ? "item level" : "perception";
         for (int i = 0; i < Math.Min(v.Quantity.Length, v.Threshold.Length); i++)
@@ -615,7 +649,7 @@ public sealed class ProfitTools
             var row = Row(v.Item, profit * Math.Min(q.DayNq, SpeedCap), data.Category[v.Item]);
             if (empty) row.Tags.Add(new("NONE LISTED", Tone.Good, "Nobody on your world has one up. The price is the recent average sale."));
             if (v.Gated) row.Tags.Add(new("NEEDS UNLOCKING", Tone.Warn, "Every vendor selling it wants a quest, achievement or reputation first."));
-            Warn(row, q.MinNq, q.AvgNq, q.DayNq);
+            Warn(row, me, row.Item, false, q.MinNq, q.AvgNq, q.DayNq);
             row.Cells = new[] { Money(profit, Tone.Good), new Cell(pct, $"{pct:N0}%"), Money(v.Price), Money(sale, Tone.Normal), PerDay(q.DayNq) };
             row.Spots = v.Spots;
             res.Rows.Add(row);
@@ -666,8 +700,10 @@ public sealed class ProfitTools
             long cost = (long)Math.Ceiling(buy.Cost), net = AfterTax(sum), profit = net - cost;
             var row = Row(coffer, profit * Math.Clamp(slowest, 0.1, SpeedCap), $"{pieces.Count} pieces");
             BuyAt(row, buy);
+            row.Sells = pieces.Select(p => (p, false)).ToList();
+            WarnGap(row, me);
             if (blank > 0) row.Tags.Add(new($"{blank} NOT PRICED", Tone.Warn, "Some pieces have no price anywhere on your data center, so they count as 0."));
-            if (slowest < 1) row.Tags.Add(new("SLOW", Tone.Warn, "At least one piece sells less than once a day here."));
+            if (slowest < 1) row.Tags.Add(new(Slow, Tone.Warn, "At least one piece sells less than once a day here."));
             row.Cells = new[] { new Cell(profit, Gil(profit), profit > 0 ? Tone.Good : Tone.Muted), Money(cost), Money(net, Tone.Normal), Money(AfterTax(c.SaleNq)), PerDay(slowest) };
             row.Details = details;
             res.Rows.Add(row);
@@ -695,7 +731,7 @@ public sealed class ProfitTools
             double ratio = top.Net / (double)cost;
             var row = Row(source, (top.Net - cost) * Math.Min(top.Q.DayNq, SpeedCap), $"Best result: {data.Name(top.Id)}");
             BuyAt(row, buy);
-            Warn(row, top.Q.MinNq, top.Q.AvgNq, top.Q.DayNq);
+            Warn(row, me, top.Id, false, top.Q.MinNq, top.Q.AvgNq, top.Q.DayNq);
             row.Cells = new[] { Money(top.Net, Tone.Good), new Cell(ratio, $"{ratio:0.#}×"), Money(cost), PerDay(top.Q.DayNq) };
             row.Details = worth.Select(w => new Detail(w.Id, data.Name(w.Id), $"{Gil(w.Net)} · {Speed(w.Q.DayNq)}/day")).ToList();
             res.Rows.Add(row);
@@ -791,8 +827,10 @@ public sealed class ProfitTools
             // Gil a day: only as much of the stack as small buyers take in a day counts.
             var row = Row(item, (double)profit / b.Quantity * Math.Min(b.Quantity, unitsPerDay),
                           $"Buy the stack of {b.Quantity}, relist in {size}s ({pieces} listing{(pieces == 1 ? "" : "s")})");
+            row.Sells.Add((item, false));
+            WarnGap(row, me);
             if (pieces > 5) row.Tags.Add(new($"{pieces} SLOTS", Tone.Warn, $"Splitting it into {size}s takes {pieces} retainer slots. Bigger pieces use fewer, but sell for less each."));
-            if (days > 3) row.Tags.Add(new("SLOW", Tone.Warn, $"Small buyers take about {unitsPerDay:0.#} a day, so the whole stack needs around {days:0} days."));
+            if (days > 3) row.Tags.Add(new(Slow, Tone.Warn, $"Small buyers take about {unitsPerDay:0.#} a day, so the whole stack needs around {days:0} days."));
             row.Cells = new[] { Money(profit, Tone.Good), new Cell(pct, $"{pct:N0}%"), Money(b.Price), Money(sells, Tone.Normal), PerDay(perDay), new Cell(days, days >= 10 ? $"{days:N0}" : $"{days:0.#}", days > 3 ? Tone.Warn : Tone.Muted) };
             row.Details.Add(new Detail(item, $"Stack of {b.Quantity} at {Gil(b.Price)} each, with the buyer's 5% tax", Gil(cost)));
             row.Details.Add(new Detail(item, $"{b.Quantity} sold at {Gil(sells)} each, after the 5% market tax", Gil(AfterTax((double)sells * b.Quantity))));
@@ -915,7 +953,8 @@ public sealed class ProfitTools
         double per = sale * (double)count * 0.95 / cost;
         var row = Row(item, day > 0 ? per * Math.Min(1, day) : 0, data.Category[item]);
         if (count > 1) row.Name = $"{count}× {row.Name}";
-        Warn(row, q.MinNq, q.AvgNq, q.DayNq);
+        if (q.DayNq <= 0 && q.DayHq > 0) Warn(row, me, item, true, q.MinHq, q.AvgHq, q.DayHq);   // sells as high quality only
+        else Warn(row, me, item, false, q.MinNq, q.AvgNq, q.DayNq);
         if (day <= 0) row.Tags.Add(new("NO RECENT SALES", Tone.Warn, "None sold on your world in the last 4 days."));
         row.Cells = new[] { new Cell(per, per >= 100 ? per.ToString("N0") : per.ToString("0.0#"), Tone.Good), new Cell(cost, cost.ToString("N0")), Money(sale, Tone.Normal), PerDay(day) };
         res.Rows.Add(row);

@@ -30,6 +30,10 @@ public sealed class SavedRetainerStats
 public sealed class ProfitBoard : IDisposable
 {
     private static readonly TimeSpan KeepPrices = TimeSpan.FromMinutes(30);
+    /// <summary>A month of sales hardly changes in an afternoon, so it's kept much longer than prices.</summary>
+    private static readonly TimeSpan KeepMonths = TimeSpan.FromHours(6);
+    /// <summary>How many rows get their last month looked at, best first.</summary>
+    private const int MostMonths = 1000;
 
     private readonly Configuration cfg;
     private readonly ProfitMarket market = new();
@@ -198,6 +202,25 @@ public sealed class ProfitBoard : IDisposable
             ct.ThrowIfCancellationRequested();
             lock (gate) results[tool] = (result, DateTime.Now);
             if (ventures != null) BestVentures = ventures;
+
+            // The list is up already. Then the last month of what's on it, for the warnings about sales that come and go.
+            if (ProfitTools.SellsAtHome(tool))
+            {
+                var check = result.Rows.OrderByDescending(r => r.Score).Take(MostMonths).SelectMany(r => r.Sells).Select(x => x.Item).Distinct().ToList();
+                int missed = await market.LoadMonths(me.World, check, KeepMonths, (done, all) =>
+                {
+                    if (mine != run) return;
+                    Progress = done / (float)Math.Max(1, all);
+                    Status = $"Checking the last month of sales… {done:N0} of {all:N0}";
+                }, ct);
+                result = tools.Build(tool, s, me, offers);
+                if (result.Rows.Count > MostMonths) result.Summary += $" Gaps in sales are checked for the best {MostMonths:N0}.";
+                ventures = tool == ToolId.Retainers ? tools.BestVentures(me) : null;
+                ct.ThrowIfCancellationRequested();
+                lock (gate) results[tool] = (result, DateTime.Now);
+                if (ventures != null) BestVentures = ventures;
+                if (missed > 0 && failed == 0) { Say($"{missed:N0} couldn't be checked for gaps in sales: Universalis didn't answer. Refresh to try again."); return; }
+            }
             Say(failed > 0 ? $"{failed:N0} prices are missing: Universalis didn't answer for them. Refresh to try again." : "Up to date");
         }
         catch (OperationCanceledException) { /* you moved on */ }
@@ -331,7 +354,7 @@ public sealed class ProfitBoard : IDisposable
         var places = (cfg.FarRegions ? new[] { region, "Europe", "Oceania" } : new[] { region }).Where(p => p.Length > 0).Distinct().ToArray();
         return new PlayerInfo(ps.HomeWorld.Value.Name.ExtractText(), DataCenters.NameOf(ps.HomeWorld.Value.Name.ExtractText()),
                               Enumerable.Range(8, 8).Select(j => Level((uint)j)).ToArray(), Level(16), Level(17), company, rank, Retainers(), NotGathered(), combat, places,
-                              new Dictionary<ulong, uint>(cfg.RetainerVentures), VentureSharePercent / 100.0);
+                              new Dictionary<ulong, uint>(cfg.RetainerVentures), VentureSharePercent / 100.0, cfg.SaleGapDays);
     }
 
     public List<RetainerProfile> Retainers()
@@ -341,6 +364,9 @@ public sealed class ProfitBoard : IDisposable
             var kind = s.ClassJob switch { 16 => RetainerKind.Miner, 17 => RetainerKind.Botanist, 18 => RetainerKind.Fisher, _ => RetainerKind.Combat };
             return new RetainerProfile(v.Key, cfg.RetainerNames.TryGetValue(v.Key, out var n) ? n : "Retainer", kind, s.Level, s.ItemLevel, s.Gathering, s.Perception);
         }).ToList();
+
+    /// <summary>Warn about items that went this many days without a sale in the last 30, 0 = off. The caller calls Changed().</summary>
+    public int SaleGapDays { get => cfg.SaleGapDays; set => cfg.SaleGapDays = Math.Clamp(value, 0, SaleMonth.Days); }
 
     /// <summary>Runs do ventures at all.</summary>
     public bool RunsDoVentures => cfg.VenturesDuringRuns;

@@ -210,6 +210,8 @@ public partial class Configuration : IPluginConfiguration
     public Dictionary<ulong, uint> RetainerVentures { get; set; } = new();
     /// <summary>Venture suggestions fill at most this % of an item's daily sales: other people sell it too.</summary>
     public int VentureSharePercent { get; set; } = 50;
+    /// <summary>Make gil warns about items that went this many days without a sale in the last 30. 0 = off.</summary>
+    public int SaleGapDays { get; set; } = 7;
     /// <summary>Send retainers with no venture at all on a Quick Exploration too (not just finished ones).</summary>
     public bool AssignIdleRetainers { get; set; } = true;
     /// <summary>Color the game's Ventures window by what makes the open retainer the most gil.</summary>

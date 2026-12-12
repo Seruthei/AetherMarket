@@ -32,6 +32,32 @@ public sealed record Quote(int MinNq, int MinHq, double AvgNq, double AvgHq, dou
     public int CheapestAny => MinNq > 0 && MinHq > 0 ? Math.Min(MinNq, MinHq) : Math.Max(MinNq, MinHq);
 }
 
+/// <summary>How one quality of an item sold on a world over the last 30 days. The quote only looks at the last 4.</summary>
+/// <param name="Sales">How many sales (not units).</param>
+/// <param name="GapDays">The longest stretch without one, up to now. 0 when nothing sold at all.</param>
+/// <param name="Usual">The middle price.</param>
+public sealed record SaleMonth(int Sales, double GapDays, int Usual)
+{
+    public const int Days = 30;
+    public static readonly SaleMonth None = new(0, 0, 0);
+
+    /// <param name="complete">The sales go back the whole month, so the time before the first one counts too.</param>
+    public static SaleMonth Of(IEnumerable<(int Price, bool Hq, DateTime At)> all, bool hq, bool complete, DateTime now)
+    {
+        var start = now.AddDays(-Days);
+        var sales = all.Where(s => s.Hq == hq && s.At >= start).OrderBy(s => s.At).ToList();
+        if (sales.Count == 0) return None;
+        var last = complete ? start : sales[0].At;
+        double gap = 0;
+        foreach (var at in sales.Select(s => s.At).Append(now))
+        {
+            gap = Math.Max(gap, (at - last).TotalDays);
+            last = at;
+        }
+        return new SaleMonth(sales.Count, gap, sales.Select(s => s.Price).OrderBy(p => p).ElementAt(sales.Count / 2));
+    }
+}
+
 /// <summary>One item's normal-quality listings and recent sales on a world, each with how many were in the stack.</summary>
 public sealed record StackData(List<(int Price, int Quantity)> Listings, List<(int Price, int Quantity, DateTime At)> Sales, DateTime At);
 
@@ -144,6 +170,51 @@ public sealed class ProfitMarket
             }
         }, ct);
         return ok ? found.OrderBy(o => o.Price).ToList() : null;
+    }
+
+    // ------------------------------------------------------------------ the last month
+
+    private const int MonthEntries = 300;
+    private static readonly string MonthQuery = $"?entriesWithin={SaleMonth.Days * 86400}&entriesToReturn={MonthEntries}&fields=items.entries.timestamp,items.entries.hq,items.entries.pricePerUnit";
+    private readonly ConcurrentDictionary<(string, uint), (SaleMonth Nq, SaleMonth Hq, DateTime At)> months = new();
+
+    /// <summary>How an item sold over the last 30 days. Null = not asked.</summary>
+    public SaleMonth? Month(string place, uint item, bool hq) => months.TryGetValue((place, item), out var m) ? hq ? m.Hq : m.Nq : null;
+
+    /// <summary>For tests: as if Universalis had just given these sales.</summary>
+    internal void SeedMonth(string place, uint item, List<(int Price, bool Hq, DateTime At)> sales, bool complete = true)
+        => months[(place, item)] = (SaleMonth.Of(sales, false, complete, DateTime.UtcNow), SaleMonth.Of(sales, true, complete, DateTime.UtcNow), DateTime.Now);
+
+    /// <summary>Fetches a month of sales for whatever is missing or older than maxAge. Returns how many items failed.</summary>
+    public async Task<int> LoadMonths(string place, IEnumerable<uint> items, TimeSpan maxAge, Action<int, int>? progress, CancellationToken ct)
+    {
+        var start = DateTime.Now;
+        var want = items.Distinct().Where(i => !months.TryGetValue((place, i), out var m) || start - m.At > maxAge).ToList();
+        int done = 0, failed = 0;
+        await Each(want, async ids =>
+        {
+            using var doc = await Json($"{Api}history/{Uri.EscapeDataString(place)}/{Ids(ids)}{MonthQuery}", ct);
+            if (doc == null) Interlocked.Add(ref failed, ids.Length);
+            else
+            {
+                var got = new HashSet<uint>();
+                var now = DateTime.UtcNow;
+                if (doc.RootElement.TryGetProperty("items", out var all) && all.ValueKind == JsonValueKind.Object)
+                    foreach (var p in all.EnumerateObject())
+                    {
+                        if (!uint.TryParse(p.Name, out var id) || !p.Value.TryGetProperty("entries", out var es) || es.ValueKind != JsonValueKind.Array) continue;
+                        var sales = es.EnumerateArray().Select(e => (Price: (int)Num(e, "pricePerUnit"), Hq: e.TryGetProperty("hq", out var h) && h.ValueKind == JsonValueKind.True,
+                                                                     At: DateTimeOffset.FromUnixTimeSeconds((long)Num(e, "timestamp")).UtcDateTime)).Where(x => x.Price > 0).ToList();
+                        // A full reply may have left older sales out, so what's before the first one isn't a gap.
+                        bool complete = es.GetArrayLength() < MonthEntries;
+                        got.Add(id);
+                        months[(place, id)] = (SaleMonth.Of(sales, false, complete, now), SaleMonth.Of(sales, true, complete, now), DateTime.Now);
+                    }
+                foreach (var id in ids.Where(i => !got.Contains(i))) months[(place, id)] = (SaleMonth.None, SaleMonth.None, DateTime.Now);
+            }
+            progress?.Invoke(Interlocked.Add(ref done, ids.Length), want.Count);
+        }, ct);
+        return failed;
     }
 
     // ------------------------------------------------------------------ stack sizes

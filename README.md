@@ -116,6 +116,7 @@ its Auto-Retry Compare Prices while AetherMarket runs.
 - **Slow sellers:** listings that have sat for days, and items that get undercut after every reprice.
 - **GC seals:** green and blue gear on the market that's cheap for the seals it turns in for, grouped by world, with a buy queue.
 - **Make gil:** crafting, gathering, vendor buys, currencies, retainer ventures, maps and stack splitting, priced for your world.
+  Warns you about items with long gaps between sales or a price well above usual.
 - **Autopilot:** starts a run by itself every 1, 2 or 4 hours once you've stood still, or right after AutoRetainer finishes.
 - **Safety:** stops and warns you when a Game Master is nearby or talks to you, holds runs while you type, and can add random
   pauses.

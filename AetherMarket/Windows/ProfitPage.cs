@@ -422,6 +422,10 @@ internal static class ProfitPage
             if (tool is not (ToolId.Tomestones or ToolId.Gemstones or ToolId.Seals or ToolId.Scrips or ToolId.Currencies))
                 Number("gil at least", s.MinValue, v => s.MinValue = v, "Hide anything that makes less than this.");
         }
+        if (ProfitTools.SellsAtHome(tool))
+            Number("days without a sale: warn me", board.SaleGapDays, v => board.SaleGapDays = v,
+                   "Marks items that went this many days in a row without a sale on your world at some point in the last 30. Nothing is hidden. 0 = off.\n" +
+                   "Sold a day only counts the last 4 days, so something that sells in bursts can look better than it is. The same number is used for all of Make gil.", 50);
         Next(200);
         Widgets.Search("##prsearch", ref search, "Find in this list", 200);
         if (changed) board.Changed();
@@ -530,6 +534,12 @@ internal static class ProfitPage
                 ImGui.SameLine();
                 Widgets.Colored($"{best.Cells[0].Text} gil per venture · sells {best.Cells[3].Text} a day", Theme.TextMuted);
                 Widgets.Tip(best.Sub);
+            }
+            if (best != null && (inUse == 0 || best.Venture == inUse) && best.Tags.FirstOrDefault(t => t.Text.EndsWith("GAP IN SALES")) is { } gap)
+            {
+                ImGui.SameLine();
+                Widgets.Pill(gap.Text, Theme.Amber);
+                Widgets.Tip(gap.Tip);
             }
             if (inUse != 0) { ImGui.SameLine(); Widgets.Pill("IN USE", Theme.Good); }
             ImGui.PopID();
