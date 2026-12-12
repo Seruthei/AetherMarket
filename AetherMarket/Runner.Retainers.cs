@@ -198,30 +198,31 @@ public sealed partial class Runner
     // ---------------- ventures ----------------
 
     /// <summary>
-    /// At the retainer's menu: collect a finished venture and send the retainer on a Quick Exploration
-    /// (or just send an idle retainer out). Ends back at the retainer's menu. Returns false if it
+    /// At the retainer's menu: collect a finished venture and send the retainer on the one you chose for it, or a
+    /// Quick Exploration (or just send an idle retainer out). Ends back at the retainer's menu. Returns false if it
     /// didn't get there cleanly.
     /// </summary>
     private async Task<bool> DoVenture(RetainerInfo r, CancellationToken ct)
     {
         bool collected = false;
+        uint want = ChosenVenture(r);
         if (r.VentureReady)
         {
             if (!GameUi.SelectStringContaining(GameText.VentureReport)) return VentureNote(r, false, "Couldn't find \"View venture report\" in the menu");
             if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskResult"), ct)) return VentureNote(r, false, "The venture report didn't open");
             await Act(ct);
 
-            if (GameUi.IsQuickVenture(r.VentureId))
+            if (want == 0 ? GameUi.IsQuickVenture(r.VentureId) : r.VentureId == want)
             {
-                // Same venture again is a Quick Exploration: Reassign is the short way.
+                // The same venture again: Reassign is the short way.
                 GameUi.ClickVentureReassign();
                 if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskAsk"), ct))
                     return VentureNote(r, false, "Collected, but the reassign window didn't open");
                 await Act(ct);
-                return await AssignAndBack(r, ct, collected: true);
+                return await AssignAndBack(r, ct, collected: true, want);
             }
 
-            // A different venture last time: collect, then pick Quick Exploration ourselves.
+            // A different venture last time: collect, then pick the new one ourselves.
             GameUi.ClickVentureComplete();
             collected = true;
             if (!await WaitWithTalk(AtRetainerMenu, ct)) return VentureNote(r, false, "Collected, but didn't get back to the menu");
@@ -233,27 +234,72 @@ public sealed partial class Runner
         if (!await WaitWithTalk(() => GameUi.SelectStringHas(GameText.QuickVenture), ct))
             return VentureNote(r, false, "The venture list didn't show Quick Exploration");
         await Act(ct);
-        GameUi.SelectStringContaining(GameText.QuickVenture);
-        if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskAsk"), ct))
-            return VentureNote(r, false, "The venture confirmation didn't open");
+        if (want != 0)
+        {
+            if (await PickVenture(want, ct) is { } problem) return VentureNote(r, false, $"{(collected ? "Collected, but not sent out" : "Not sent out")}: {problem}");
+        }
+        else
+        {
+            GameUi.SelectStringContaining(GameText.QuickVenture);
+            if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskAsk"), ct))
+                return VentureNote(r, false, "The venture confirmation didn't open");
+        }
         await Act(ct);
-        return await AssignAndBack(r, ct, collected);
+        return await AssignAndBack(r, ct, collected, want);
+    }
+
+    /// <summary>The venture you chose for this retainer. 0 (Quick Exploration) without one, or when its class or level no longer fits.</summary>
+    private uint ChosenVenture(RetainerInfo r)
+    {
+        if (!cfg.RetainerVentures.TryGetValue(r.Id, out var id) || GameUi.PickedVenture(id) is not { } v) return 0;
+        if (!cfg.RetainerStats.TryGetValue(r.Id, out var s)) return id;
+        var kind = s.ClassJob switch { 16 => Profit.RetainerKind.Miner, 17 => Profit.RetainerKind.Botanist, 18 => Profit.RetainerKind.Fisher, _ => Profit.RetainerKind.Combat };
+        if (kind == v.Kind && s.Level >= v.Level) return id;
+        Services.Log.Warning($"{r.Name} can't go for {GameUi.VentureName(id)} any more (its class or level doesn't fit): Quick Exploration instead");
+        return 0;
+    }
+
+    /// <summary>From the venture menu to the confirmation for one chosen venture. Null when it's up, else what went wrong.</summary>
+    private async Task<string?> PickVenture(uint id, CancellationToken ct)
+    {
+        if (GameUi.PickedVenture(id) is not { } v) return "that venture doesn't exist any more";
+        string name = GameUi.VentureName(id), menu = GameText.PickVenture(v.Kind);
+        if (!GameUi.SelectStringContaining(menu)) return $"no \"{GameText.Show(menu)}\" in the venture menu";
+        if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskSupply"), ct)) return "the venture list didn't open";
+        await Act(ct);
+        // It opens on one level range, so the right one may need opening first. A click can land while it's still filling.
+        for (int attempt = 0; attempt < 3 && GameUi.VentureRow(id) < 0; attempt++)
+        {
+            GameUi.ClickVentureRange(v.Level);
+            await WaitFor(() => GameUi.VentureRow(id) >= 0, ct, 2000);
+        }
+        if (GameUi.VentureRow(id) < 0)
+        {
+            Services.Log.Warning($"Venture {id} (level {v.Level}) not found in the list: {GameUi.DescribeVentureList()}");
+            return $"{name} isn't in the venture list";
+        }
+        await Act(ct);
+        GameUi.ClickVentureRow(GameUi.VentureRow(id));
+        if (!await WaitWithTalk(() => GameUi.IsReady("RetainerTaskAsk"), ct)) return $"the confirmation for {name} didn't open";
+        // Never pay for another one by mistake.
+        return await WaitFor(() => GameUi.AsksFor(id), ct, 1500) ? null : $"the confirmation wasn't for {name}";
     }
 
     /// <summary>Clicks Assign on the confirmation and waits to be back on the retainer menu.</summary>
-    private async Task<bool> AssignAndBack(RetainerInfo r, CancellationToken ct, bool collected)
+    private async Task<bool> AssignAndBack(RetainerInfo r, CancellationToken ct, bool collected, uint venture)
     {
+        string name = GameUi.VentureName(venture);
         GameUi.ClickVentureAssign();
         // If Assign is greyed out (not enough venture tokens) the window just stays open.
         if (!await WaitFor(() => !GameUi.IsOpen("RetainerTaskAsk"), ct, 2000))
         {
             GameUi.ClickVentureReturn();
-            return VentureNote(r, false, (collected ? "Collected, but couldn't" : "Couldn't") + " assign Quick Exploration (out of venture tokens?)");
+            return VentureNote(r, false, (collected ? "Collected, but couldn't" : "Couldn't") + $" assign {name} (out of venture tokens{(venture == 0 ? "" : ", or its gear isn't good enough")}?)");
         }
         if (!await WaitWithTalk(AtRetainerMenu, ct)) return VentureNote(r, false, "Assigned, but didn't get back to the menu");
         await Act(ct);
         venturesDone++;
-        return VentureNote(r, true, collected ? "Collected, sent on Quick Exploration" : "Sent on Quick Exploration");
+        return VentureNote(r, true, (collected ? "Collected, sent " : "Sent ") + (venture == 0 ? "on Quick Exploration" : $"for {name}"));
     }
 
     private bool VentureNote(RetainerInfo r, bool ok, string text)
@@ -266,7 +312,7 @@ public sealed partial class Runner
     /// <summary>After a venture hiccup: close venture windows and get back to this retainer's menu.</summary>
     private async Task<bool> BackToRetainerMenu(RetainerInfo r, CancellationToken ct)
     {
-        GameUi.ClickVentureReturn();
+        await CloseVentureList(ct);
         if (GameUi.IsReady("RetainerTaskResult")) GameUi.ClickVentureComplete();
         if (GameUi.SelectStringHas(GameText.QuickVenture)) GameUi.CloseAddon("SelectString"); // venture list
         await WaitWithTalk(() => AtRetainerMenu() || GameUi.IsReady("RetainerList"), ct);
@@ -274,6 +320,15 @@ public sealed partial class Runner
         if (AtRetainerMenu()) return true;
         if (GameUi.IsReady("RetainerList")) return await OpenRetainerMenu(r, ct);
         return false;
+    }
+
+    /// <summary>Backs out of the venture confirmation, and the list behind it when one was being picked.</summary>
+    private async Task CloseVentureList(CancellationToken ct)
+    {
+        if (GameUi.ClickVentureReturn()) await WaitFor(() => !GameUi.IsOpen("RetainerTaskAsk"), ct, 1500);
+        if (!GameUi.IsOpen("RetainerTaskSupply")) return;
+        GameUi.CloseAddon("RetainerTaskSupply");
+        await WaitFor(() => !GameUi.IsOpen("RetainerTaskSupply"), ct, 2000);
     }
 
     private async Task CloseRetainer(CancellationToken ct)
@@ -321,7 +376,7 @@ public sealed partial class Runner
     {
         GameUi.CloseTransient();
         if (GameUi.IsOpen("RetainerSellList")) GameUi.CloseSellList();
-        GameUi.ClickVentureReturn();
+        await CloseVentureList(ct);
         if (GameUi.SelectStringHas(GameText.QuickVenture)) GameUi.CloseAddon("SelectString");
         await WaitWithTalk(() => GameUi.IsReady("SelectString") || GameUi.IsReady("RetainerList"), ct);
         if (GameUi.IsReady("SelectString"))

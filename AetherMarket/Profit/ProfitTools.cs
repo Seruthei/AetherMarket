@@ -45,8 +45,9 @@ public sealed record RetainerProfile(ulong Id, string Name, RetainerKind Kind, i
 /// <param name="NotGathered">Ore, plants and fish you've never gathered yourself: gathering retainers can't fetch those.</param>
 /// <param name="Combat">Your highest fighting level.</param>
 /// <param name="Places">Regions you can go shopping in, your own first. Selling is always on your home world.</param>
+/// <param name="Chosen">Retainer ID → the venture you chose for it (not in here: Quick Exploration).</param>
 public sealed record PlayerInfo(string World, string DataCenter, int[] CraftLevels, int Miner, int Botanist, int Company, int Rank, List<RetainerProfile> Retainers,
-                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null)
+                                HashSet<uint>? NotGathered = null, int Combat = 100, string[]? Places = null, IReadOnlyDictionary<ulong, uint>? Chosen = null)
 {
     public string[] Shops => Places ?? Array.Empty<string>();
 }
@@ -82,6 +83,8 @@ public sealed record Detail(uint Item, string Text, string Value);
 public sealed class ToolRow
 {
     public uint Item;
+    /// <summary>Retainer tool: the venture that brings it back (RetainerTask row).</summary>
+    public uint Venture;
     public string Name = "";
     public string Sub = "";
     /// <summary>The default order, best first.</summary>
@@ -408,7 +411,12 @@ public sealed class ProfitTools
         return (v.Quantity[tier], tier);
     }
 
-    private ToolRow? Venture(VentureInfo v, RetainerProfile r, PlayerInfo me, ToolResult? res)
+    /// <summary>The share of one trip's haul your world buys in a day, after what your other retainers already bring back.</summary>
+    private static double SellsShare(int qty, double perDay, double taken) =>
+        Math.Min(1, Math.Max(taken > 0 ? 0 : 0.01, perDay - taken) / qty);
+
+    /// <param name="taken">How many a day your other retainers already bring back of it.</param>
+    private ToolRow? Venture(VentureInfo v, RetainerProfile r, PlayerInfo me, ToolResult? res, double taken = 0)
     {
         if (market.Get(me.World, v.Item) is not { } q) { if (res != null) res.Unpriced++; return null; }
         bool combat = r.Kind == RetainerKind.Combat;
@@ -420,7 +428,9 @@ public sealed class ProfitTools
         double each = net / (double)Math.Max(1, v.Cost), days = qty / Math.Max(0.01, q.DayNq);
 
         // The score is gil a venture really turns into: less for what would take more than a day to sell.
-        var row = Row(v.Item, able ? each * Math.Min(1, 1 / Math.Max(1, days)) : -1, $"{qty}× for {v.Cost} venture{(v.Cost == 1 ? "" : "s")} · {v.Minutes} min");
+        var row = Row(v.Item, able ? each * SellsShare(qty, q.DayNq, taken) : -1, $"{qty}× for {v.Cost} venture{(v.Cost == 1 ? "" : "s")} · {v.Minutes} min");
+        row.Venture = v.Id;
+        if (taken > 0) row.Tags.Add(new("OTHERS BRING THIS", Tone.Warn, $"Your other retainers already bring back {taken:N0} of the {Speed(q.DayNq)} your world buys a day."));
         if (!gathered) row.Tags.Add(new("NOT GATHERED", Tone.Warn, "Retainers can only fetch what you've gathered yourself at least once."));
         if (!geared) row.Tags.Add(new("NEEDS GEAR", Tone.Warn, $"Wants {v.Required} {(combat ? "average item level" : "gathering")}; {r.Name} has {gate}."));
         if (days > 1) row.Tags.Add(new($"{days:0.#} DAYS TO SELL", Tone.Warn, $"{qty} at once is more than your world buys in a day ({Speed(q.DayNq)})."));
@@ -433,20 +443,80 @@ public sealed class ProfitTools
         return row;
     }
 
-    /// <summary>The best venture each retainer can do right now.</summary>
+    /// <summary>What one trip brings back and earns a venture. Null: the retainer can't go, or it doesn't sell.</summary>
+    private (VentureInfo V, int Qty, double Each, double PerDay)? Trip(VentureInfo v, RetainerProfile r, PlayerInfo me)
+    {
+        if (market.Get(me.World, v.Item) is not { ProvenNq: > 0 } q) return null;
+        bool combat = r.Kind == RetainerKind.Combat;
+        int gate = combat ? r.ItemLevel : r.Gathering;
+        int qty = VentureTier(v, combat ? r.ItemLevel : r.Perception).Quantity;
+        if (qty <= 0 || gate > 0 && gate < v.Required || !combat && me.NotGathered?.Contains(v.Item) == true) return null;
+        return (v, qty, AfterTax((double)qty * q.ProvenNq) / (double)Math.Max(1, v.Cost), q.DayNq);
+    }
+
+    /// <summary>
+    /// A venture for every retainer, worked out together: what you chose stays, and the rest share out what sells in a day
+    /// (one trip a day each), so they don't all bring back the same slow seller. The best-paying pick goes first, and each
+    /// one after it only counts what's still left to sell.
+    /// </summary>
+    public Dictionary<ulong, (uint Venture, uint Item, int Qty)> ShareOut(PlayerInfo me)
+    {
+        var plan = new Dictionary<ulong, (uint Venture, uint Item, int Qty)>();
+        var taken = new Dictionary<uint, double>();
+        void Give(RetainerProfile r, VentureInfo v, int qty)
+        {
+            plan[r.Id] = (v.Id, v.Item, qty);
+            taken[v.Item] = taken.GetValueOrDefault(v.Item) + qty;
+        }
+        foreach (var r in me.Retainers)
+        {
+            uint id = me.Chosen?.GetValueOrDefault(r.Id) ?? 0;
+            var mine = id == 0 ? null : data.Ventures.FirstOrDefault(v => v.Id == id && v.Kind == r.Kind && v.Level <= r.Level);
+            if (mine != null) Give(r, mine, VentureTier(mine, r.Kind == RetainerKind.Combat ? r.ItemLevel : r.Perception).Quantity);
+        }
+
+        var open = me.Retainers.Where(r => !plan.ContainsKey(r.Id))
+                     .Select(r => (R: r, Trips: data.Ventures.Where(v => v.Kind == r.Kind && v.Level <= r.Level).Select(v => Trip(v, r, me)).OfType<(VentureInfo V, int Qty, double Each, double PerDay)>().ToList())).ToList();
+        while (open.Count > 0)
+        {
+            double best = 0;
+            int who = -1;
+            (VentureInfo V, int Qty, double Each, double PerDay) pick = default;
+            for (int i = 0; i < open.Count; i++)
+                foreach (var t in open[i].Trips)
+                    if (t.Each * SellsShare(t.Qty, t.PerDay, taken.GetValueOrDefault(t.V.Item)) is var worth && worth > best) (best, who, pick) = (worth, i, t);
+            if (who < 0) break;                                              // nothing left that sells
+            Give(open[who].R, pick.V!, pick.Qty);
+            open.RemoveAt(who);
+        }
+        return plan;
+    }
+
+    /// <summary>How many a day the other retainers bring back, per item.</summary>
+    private static Dictionary<uint, double> TakenByOthers(Dictionary<ulong, (uint Venture, uint Item, int Qty)> plan, ulong retainer)
+        => plan.Where(x => x.Key != retainer).GroupBy(x => x.Value.Item).ToDictionary(g => g.Key, g => (double)g.Sum(x => x.Value.Qty));
+
+    /// <summary>The venture for each retainer (yours if you chose one), with the others' taken into account.</summary>
     public List<(RetainerProfile Retainer, ToolRow? Best)> BestVentures(PlayerInfo me)
-        => me.Retainers.Select(r => (r, data.Ventures.Where(v => v.Kind == r.Kind && v.Level <= r.Level).Select(v => Venture(v, r, me, null))
-                                             .OfType<ToolRow>().Where(x => x.Score > 0).OrderByDescending(x => x.Score).FirstOrDefault())).ToList();
+    {
+        var plan = ShareOut(me);
+        return me.Retainers.Select(r => (r, plan.TryGetValue(r.Id, out var p) && data.Ventures.FirstOrDefault(v => v.Id == p.Venture) is { } v
+                                            ? Venture(v, r, me, null, TakenByOthers(plan, r.Id).GetValueOrDefault(v.Item)) : null)).ToList();
+    }
 
     /// <summary>The same order as BestVentures, for everything one retainer could be sent on.</summary>
     public VentureRanking RankVentures(RetainerProfile r, PlayerInfo me)
     {
         var res = new VentureRanking();
+        var plan = ShareOut(me);
+        var taken = TakenByOthers(plan, r.Id);
+        uint pick = plan.TryGetValue(r.Id, out var p) ? p.Venture : 0;
         var rows = new List<(string Name, int Level, double Score)>();
         foreach (var v in data.Ventures.Where(v => v.Kind == r.Kind && v.Level <= r.Level))
         {
             if (market.Get(me.World, v.Item) == null) continue;              // price unknown: leave it alone
-            rows.Add((data.Name(v.Item), v.Level, Venture(v, r, me, null)?.Score ?? -1));
+            double score = Venture(v, r, me, null, taken.GetValueOrDefault(v.Item))?.Score ?? -1;
+            rows.Add((data.Name(v.Item), v.Level, v.Id == pick && score >= 0 ? double.MaxValue : score));
         }
         int place = 0;
         foreach (var (name, level, score) in rows.OrderByDescending(x => x.Score))
@@ -466,9 +536,11 @@ public sealed class ProfitTools
         // A chosen retainer, or (with none) everything a class can fetch up to a level.
         var r = me.Retainers.FirstOrDefault(x => x.Id == s.Retainer) ??
                 new RetainerProfile(0, "a retainer", (RetainerKind)Math.Clamp(s.Job, 0, 3), s.MaxLevel > 0 ? s.MaxLevel : 100, 0, 0, 0);
+        var plan = r.Id == 0 ? new() : ShareOut(me);
+        var taken = TakenByOthers(plan, r.Id);
         foreach (var v in data.Ventures.Where(v => v.Kind == r.Kind && (s.Everything || v.Level <= r.Level)))
         {
-            if (Venture(v, r, me, res) is not { } row || row.Cells[3].Sort < s.MinPerDay || row.Cells[0].Sort < s.MinValue) continue;
+            if (Venture(v, r, me, res, taken.GetValueOrDefault(v.Item)) is not { } row || row.Cells[3].Sort < s.MinPerDay || row.Cells[0].Sort < s.MinValue) continue;
             if (row.Score < 0 && !s.Everything) continue;                    // not with this gear, or never gathered
             if (v.Level > r.Level)
             {
@@ -477,10 +549,14 @@ public sealed class ProfitTools
             }
             res.Rows.Add(row);
         }
+        // The one picked for this retainer leads its list, so the two never disagree.
+        if (plan.TryGetValue(r.Id, out var p) && res.Rows.FirstOrDefault(x => x.Venture == p.Venture && x.Score >= 0) is { } picked)
+            picked.Score = res.Rows.Max(x => x.Score) + 1;
         foreach (var best in res.Rows.Where(x => x.Score > 0).OrderByDescending(x => x.Score).Take(5)) best.Best = true;
         bool known = r.Kind == RetainerKind.Combat ? r.ItemLevel > 0 : r.Perception > 0;
         res.Summary = (known ? "" : "This retainer's gear isn't known yet, so the lowest amount each venture brings back is used. ") +
-                      "Net of the 5% tax. Green marks the top five, weighed by how fast they sell.";
+                      "Net of the 5% tax. Green marks the top five, weighed by how fast they sell" +
+                      (r.Id == 0 ? "." : " and by what your other retainers already bring back (one trip a day each).");
         return res;
     }
 

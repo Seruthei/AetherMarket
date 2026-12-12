@@ -270,8 +270,8 @@ public sealed partial class MainWindow : AppWindow
         if (Widgets.Button("Ventures" + (ready > 0 ? $" ({ready})" : "") + "##vent")) runner.Start(ventures: true, market: false);
         if (ImGui.IsItemHovered())
             DrawVentureTooltip(ready > 0
-                ? $"Collect and send out {ready} retainer{(ready == 1 ? "" : "s")} on a Quick Exploration. Doesn't touch the market. Walks to a summoning bell first when you aren't at one."
-                : "Collects finished ventures and sends retainers on a Quick Exploration. Walks to a summoning bell first when you aren't at one.");
+                ? $"Collect and send out {ready} retainer{(ready == 1 ? "" : "s")}: on a Quick Exploration, or the venture you chose on Make gil. Doesn't touch the market. Walks to a summoning bell first when you aren't at one."
+                : "Collects finished ventures and sends retainers on a Quick Exploration, or the venture you chose on Make gil. Walks to a summoning bell first when you aren't at one.");
         ImGui.SameLine();
         if (Widgets.Button("Run all retainers", ButtonKind.Primary, icon: FontAwesomeIcon.Play)) runner.Start(ventures: cfg.VenturesDuringRuns);
         Widgets.Tip("Reprice every retainer's listings" +
@@ -483,7 +483,7 @@ public sealed partial class MainWindow : AppWindow
             case Page.Plugins: DrawPlugins(width); break;
             case Page.Console: DrawConsole(width); break;
             case Page.Report: DrawReport(width); break;
-            case Page.Settings: SettingsTab.Draw(cfg, Store, width, Universalis); break;
+            case Page.Settings: SettingsTab.Draw(cfg, Store, width, Universalis, Profit); break;
         }
     }
 

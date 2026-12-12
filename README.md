@@ -110,7 +110,8 @@ its Auto-Retry Compare Prices while AetherMarket runs.
 - **Take back slow sellers:** listings that sat under your floor too long come back to your bags.
 - **NPC selling:** junk from a list you choose, or anything worth less than a set amount, goes to the retainer's shop.
 - **Protected items:** crafted items, items in your gear sets and gear worth many seals can be kept out of selling.
-- **Ventures:** collects them and sends every retainer out again during a run.
+- **Ventures:** collects them and sends every retainer out again during a run, on a Quick Exploration or a venture you
+  pick for it. Suggestions are shared out, so your retainers don't all bring back the same slow seller.
 - **Sales:** every sale your retainers made, per item, retainer and character, the last 30 days as a chart, and CSV export.
 - **Slow sellers:** listings that have sat for days, and items that get undercut after every reprice.
 - **GC seals:** green and blue gear on the market that's cheap for the seals it turns in for, grouped by world, with a buy queue.

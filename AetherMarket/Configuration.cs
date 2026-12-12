@@ -204,8 +204,10 @@ public partial class Configuration : IPluginConfiguration
     public string QuickVentureText { get; set; } = "Quick Exploration";
 
     // ---- Ventures ----
-    /// <summary>Full runs also collect finished ventures and send retainers on a Quick Exploration.</summary>
+    /// <summary>Full runs also collect finished ventures and send retainers out again.</summary>
     public bool VenturesDuringRuns { get; set; } = true;
+    /// <summary>Retainer ID → the venture runs send it on (RetainerTask row). Not in here: Quick Exploration.</summary>
+    public Dictionary<ulong, uint> RetainerVentures { get; set; } = new();
     /// <summary>Send retainers with no venture at all on a Quick Exploration too (not just finished ones).</summary>
     public bool AssignIdleRetainers { get; set; } = true;
     /// <summary>Color the game's Ventures window by what makes the open retainer the most gil.</summary>

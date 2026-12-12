@@ -20,6 +20,19 @@ public static class GameText
     public static string VentureReport => Both(cfg => cfg.VentureReportText, 2385);
     public static string AssignVenture => Both(cfg => cfg.AssignVentureText, 2386);
     public static string QuickVenture => Join(Cfg?.QuickVentureText ?? "", quick ??= Read(() => Services.Data.GetExcelSheet<RetainerTaskRandom>().GetRowOrDefault(30053)?.Name));
+    /// <summary>The venture menu's entry for picking one item: Hunting, Mining, Botany or Fishing.</summary>
+    public static string PickVenture(Profit.RetainerKind kind)
+    {
+        var (row, english) = kind switch
+        {
+            Profit.RetainerKind.Miner => (197u, "Mining"), Profit.RetainerKind.Botanist => (199u, "Botany"),
+            Profit.RetainerKind.Fisher => (201u, "Fishing"), _ => (195u, "Hunting"),
+        };
+        if (!bell.TryGetValue(row, out var game))
+            bell[row] = game = Read(() => Services.Data.GetExcelSheet<Lumina.Excel.RawRow>(null, "custom/000/CmnDefRetainerCall_00010").GetRowOrDefault(row)?.ReadStringColumn(1));
+        return Join(english, game);
+    }
+    private static readonly System.Collections.Generic.Dictionary<uint, string> bell = new();
     public static string SaleHistory => Both(cfg => cfg.SaleHistoryMenuText, 2382);
     public static string Buyer => Both(cfg => cfg.SaleHistoryBuyerHeader, 4814);
     public static string DateTimeHeader => Both(cfg => cfg.SaleHistoryDateHeader, 4815);

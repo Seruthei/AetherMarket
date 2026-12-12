@@ -275,6 +275,9 @@ internal static class ProfitPage
 
     // ---------------------------------------------------------------- filters
 
+    /// <summary>What the status line last said when nothing was running.</summary>
+    private static string settled = "";
+
     private static void DrawControls(ProfitBoard board, Info info, float width, Action<bool> setFar)
     {
         var tool = info.Id;
@@ -298,12 +301,16 @@ internal static class ProfitPage
         var res = board.Result(tool);
         if (res is { } r && r.Result.Summary.Length > 0) Widgets.Faint(r.Result.Summary);
 
-        if (Widgets.Button(board.Busy ? "Checking…##pr" : "Refresh prices##pr", enabled: !board.Busy)) board.Refresh();
+        // Same width and height busy or not: a quick recalculation mustn't make the page jump.
+        bool busy = board.ShowBusy;
+        if (!board.Busy) settled = board.Status;
+        if (Widgets.Button(busy ? "Checking…###pr" : "Refresh prices###pr", width: Math.Max(Widgets.ButtonWidth("Refresh prices"), Widgets.ButtonWidth("Checking…")), enabled: !busy)) board.Refresh();
         Widgets.Tip("Prices come from Universalis and are kept for 30 minutes. Only world, data center and region names and item IDs are sent.");
         ImGui.SameLine();
         ImGui.AlignTextToFramePadding();
-        Widgets.Colored(board.Status + (res is { } rr && !board.Busy ? $" · {Board.Ago(rr.At)}" : ""), Theme.TextFaint);
-        if (board.Busy) Widgets.ProgressBar(board.Progress, Widgets.CardInnerWidth, 4, Theme.Accent);
+        Widgets.Colored(res is { } rr && !busy ? $"{settled} · {Board.Ago(rr.At)}" : board.Status, Theme.TextFaint);
+        if (busy) Widgets.ProgressBar(board.Progress, Widgets.CardInnerWidth, 4, Theme.Accent);
+        else ImGui.Dummy(new Vector2(Widgets.CardInnerWidth, 4));
 
         bool changed = false;
         bool line = false;
@@ -434,6 +441,20 @@ internal static class ProfitPage
         Widgets.BeginCard(width, Theme.Good);
         Widgets.Colored("Best venture for each retainer", Theme.Text);
         if (mine.Count == 0) Widgets.Muted("Your retainers show up here after your first visit to a summoning bell. Meanwhile, choose a class below.");
+        else
+        {
+            Widgets.Colored("Runs send a retainer on a Quick Exploration unless you press Use this. Your retainers share what sells in a day, so they aren't all told to bring back the same thing. " +
+                            "For something else, click a retainer's name and pick from its list below.", Theme.TextMuted, wrap: true);
+            if (!board.RunsDoVentures) Widgets.Colored("Runs don't do ventures right now (Settings → Ventures and retainers), only the Ventures button does.", Theme.Amber, wrap: true);
+            if (Widgets.SmallButton("Use all of these")) board.ChooseAll();
+            Widgets.Tip("Every retainer gets the venture shown next to it, from its next visit on. It stays that way until you change it, also when prices change.");
+            if (board.AnyChosen)
+            {
+                ImGui.SameLine();
+                if (Widgets.SmallButton("All back to Quick Exploration", ButtonKind.Ghost)) board.ChooseNone();
+                Widgets.Tip("Then everyone gets a fresh suggestion here too.");
+            }
+        }
         foreach (var r in mine)
         {
             ImGui.PushID(r.Id.ToString());
@@ -442,7 +463,24 @@ internal static class ProfitPage
             Widgets.Colored($"{r.Kind} {r.Level}", Theme.TextMuted);
             ImGui.SameLine(290);
             var best = board.BestVentures.FirstOrDefault(b => b.Retainer.Id == r.Id).Best;
-            if (best == null) Widgets.Colored(board.Busy ? "Checking…" : "Nothing that sells right now", Theme.TextFaint);
+            uint inUse = board.Chosen(r.Id);
+            // Both buttons are as wide as the longer one and the tag goes last, so a click doesn't move the text.
+            float buttonWidth = Math.Max(Widgets.ButtonWidth("Use this", true), Widgets.ButtonWidth("Quick instead", true));
+            if (inUse != 0)
+            {
+                if (Widgets.Button("Quick instead###use", ButtonKind.Ghost, buttonWidth, small: true)) board.Choose(r.Id, 0);
+                Widgets.Tip("Back to Quick Exploration for this retainer.");
+                ImGui.SameLine();
+            }
+            else if (best != null)
+            {
+                if (Widgets.Button("Use this###use", width: buttonWidth, small: true)) board.Choose(r.Id, best.Venture);
+                Widgets.Tip($"Runs send {r.Name} on this instead of a Quick Exploration, from the next visit on.");
+                ImGui.SameLine();
+            }
+            // Just clicked: the suggestions still show the old one until they're worked out again.
+            if (inUse != 0 && best?.Venture != inUse) Widgets.Colored(GameUi.VentureName(inUse), Theme.Good);
+            else if (best == null) Widgets.Colored(board.Busy ? "Checking…" : "Nothing that sells right now", Theme.TextFaint);
             else
             {
                 Widgets.Colored(best.Name, Theme.Good);
@@ -450,6 +488,7 @@ internal static class ProfitPage
                 Widgets.Colored($"{best.Cells[0].Text} gil per venture · sells {best.Cells[3].Text} a day", Theme.TextMuted);
                 Widgets.Tip(best.Sub);
             }
+            if (inUse != 0) { ImGui.SameLine(); Widgets.Pill("IN USE", Theme.Good); }
             ImGui.PopID();
         }
 
@@ -506,7 +545,7 @@ internal static class ProfitPage
 
         string columns = string.Join("|", res.Columns);
         if (rowTable is not { } made || made.For != columns || made.Board != board || made.Maps != maps)
-            rowTable = made = (columns, board, maps, RowTable(board, res.Columns, maps));
+            rowTable = made = (columns, board, maps, RowTable(board, res.Columns, maps, tool == ToolId.Retainers));
         var table = made.Table;
 
         Widgets.Colored($"{view.Count:N0} result{(view.Count == 1 ? "" : "s")}", Theme.Text);
@@ -532,7 +571,7 @@ internal static class ProfitPage
     /// <summary>Two lines tall: the name, then its tags and note.</summary>
     private static float RowHeight => ImGui.GetTextLineHeight() * 2 + 6;
 
-    private static DataTable<ToolRow> RowTable(ProfitBoard board, string[] columns, MapGather? maps)
+    private static DataTable<ToolRow> RowTable(ProfitBoard board, string[] columns, MapGather? maps, bool ventures)
     {
         var table = new DataTable<ToolRow>
         {
@@ -580,6 +619,16 @@ internal static class ProfitPage
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + Math.Max(0, (RowHeight - ImGui.GetFrameHeight()) / 2));
                 GatherButton(maps, row.Item, Widgets.ButtonWidth("Gathering…"));
             }) { Fixed = 110 });
+        if (ventures)
+            table.Columns.Add(new("", row =>
+            {
+                ulong who = board.Settings(ToolId.Retainers).Retainer;
+                if (who == 0 || row.Venture == 0 || row.Score < 0 || board.Retainers().All(r => r.Id != who)) return;
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + Math.Max(0, (RowHeight - ImGui.GetFrameHeight()) / 2));
+                if (board.Chosen(who) == row.Venture) { Widgets.Pill("IN USE", Theme.Good); return; }
+                if (Widgets.SmallButton($"Use this##v{row.Venture}")) board.Choose(who, row.Venture);
+                Widgets.Tip("Runs send this retainer on it instead of a Quick Exploration, from the next visit on.");
+            }) { Fixed = Widgets.ButtonWidth("Use this", true) / Theme.Scale + 6 });
         return table;
     }
 

@@ -11,7 +11,7 @@ public static class SettingsTab
     private static readonly SettingsForm Form = new();
     private static string notifyNote = "";
 
-    public static void Draw(Configuration c, Store store, float width, UniversalisWatcher? uni = null)
+    public static void Draw(Configuration c, Store store, float width, UniversalisWatcher? uni = null, ProfitBoard? profit = null)
     {
         var f = Form;
         Widgets.PageTitle("Settings");
@@ -101,6 +101,10 @@ public static class SettingsTab
                      "Collect and reassign at the same stop as the repricing, so one pass does both.");
             f.Toggle("Send out retainers that have no venture", c.AssignIdleRetainers, v => c.AssignIdleRetainers = v,
                      "Off: only retainers with a finished venture get one.");
+            if (c.RetainerVentures.Count == 0) f.Note("Every retainer goes on Quick Explorations. Choose others on Make gil → Retainer ventures.");
+            else
+                f.Button($"{c.RetainerVentures.Count} retainer{(c.RetainerVentures.Count == 1 ? " goes" : "s go")} on a venture you chose", "All back to Quick Exploration",
+                         () => { c.RetainerVentures.Clear(); c.Save(); profit?.Changed(); }, sub: true);
             f.Toggle("Color the game's Ventures window by profit", c.ColorVentures, v => c.ColorVentures = v,
                      "Ranked for the retainer you have open, the same way as Make gil's retainer page. " +
                      "Gold: the best one. Green: the next four. Gray: needs better gear, not gathered by you yet, or doesn't sell. " +
@@ -115,7 +119,7 @@ public static class SettingsTab
                      "After reading a retainer's sale history, takes all the gil it holds (Entrust or withdraw gil). " +
                      "Works on full runs with sale history on and on the \"Sale history\" button. " +
                      "Skips retainers with no gil, and stops short of the 999,999,999 gil cap.");
-        }, "Finished ventures are collected and the retainer is sent on a Quick Exploration. The Ventures button in the header does only this.");
+        }, "Finished ventures are collected and the retainer is sent out again: on a Quick Exploration, or the venture you chose on Make gil → Retainer ventures. The Ventures button in the header does only this.");
 
         f.Section("Undercut alerts", FontAwesomeIcon.Bell, () =>
         {

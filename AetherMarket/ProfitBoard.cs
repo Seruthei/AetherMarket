@@ -46,6 +46,9 @@ public sealed class ProfitBoard : IDisposable
 
     public bool FarRegions => cfg.FarRegions;
     public bool Busy { get; private set; }
+    private DateTime busySince;
+    /// <summary>Busy for long enough to say so. Recalculating with prices already here takes a blink, and would only flicker.</summary>
+    public bool ShowBusy => Busy && DateTime.Now - busySince > TimeSpan.FromMilliseconds(500);
     public float Progress { get; private set; }
     public string Status { get; private set; } = "";
     public List<(RetainerProfile Retainer, ToolRow? Best)> BestVentures { get; private set; } = new();
@@ -129,6 +132,7 @@ public sealed class ProfitBoard : IDisposable
         if (tool == ToolId.Doman && DomanNow() is { } d) { s.DomanRate = d.Rate; s.DomanBudget = d.Left; }
         cts = new CancellationTokenSource();
         int mine = run;
+        busySince = DateTime.Now;
         Busy = true;
         Progress = 0;
         Status = "Reading the game's data…";
@@ -324,7 +328,8 @@ public sealed class ProfitBoard : IDisposable
         var region = GcSeals.HomeRegion();
         var places = (cfg.FarRegions ? new[] { region, "Europe", "Oceania" } : new[] { region }).Where(p => p.Length > 0).Distinct().ToArray();
         return new PlayerInfo(ps.HomeWorld.Value.Name.ExtractText(), DataCenters.NameOf(ps.HomeWorld.Value.Name.ExtractText()),
-                              Enumerable.Range(8, 8).Select(j => Level((uint)j)).ToArray(), Level(16), Level(17), company, rank, Retainers(), NotGathered(), combat, places);
+                              Enumerable.Range(8, 8).Select(j => Level((uint)j)).ToArray(), Level(16), Level(17), company, rank, Retainers(), NotGathered(), combat, places,
+                              new Dictionary<ulong, uint>(cfg.RetainerVentures));
     }
 
     public List<RetainerProfile> Retainers()
@@ -334,6 +339,29 @@ public sealed class ProfitBoard : IDisposable
             var kind = s.ClassJob switch { 16 => RetainerKind.Miner, 17 => RetainerKind.Botanist, 18 => RetainerKind.Fisher, _ => RetainerKind.Combat };
             return new RetainerProfile(v.Key, cfg.RetainerNames.TryGetValue(v.Key, out var n) ? n : "Retainer", kind, s.Level, s.ItemLevel, s.Gathering, s.Perception);
         }).ToList();
+
+    /// <summary>Runs do ventures at all.</summary>
+    public bool RunsDoVentures => cfg.VenturesDuringRuns;
+    public bool AnyChosen => cfg.RetainerVentures.Count > 0;
+
+    /// <summary>The venture you chose for this retainer, 0 = Quick Exploration.</summary>
+    public uint Chosen(ulong retainer) => cfg.RetainerVentures.GetValueOrDefault(retainer);
+
+    /// <summary>Runs send this retainer on that venture from now on (0 = Quick Exploration).</summary>
+    public void Choose(ulong retainer, uint venture)
+    {
+        if (venture == 0) cfg.RetainerVentures.Remove(retainer); else cfg.RetainerVentures[retainer] = venture;
+        Changed();
+    }
+
+    /// <summary>Everyone gets the venture suggested for them. One with no suggestion keeps what it had.</summary>
+    public void ChooseAll()
+    {
+        foreach (var (r, best) in BestVentures) if (best is { Venture: > 0, Score: >= 0 }) cfg.RetainerVentures[r.Id] = best.Venture;
+        Changed();
+    }
+
+    public void ChooseNone() { cfg.RetainerVentures.Clear(); Changed(); }
 
     public SavedRetainerStats? StatsOf(ulong retainer) => cfg.RetainerStats.TryGetValue(retainer, out var s) ? s : null;
 

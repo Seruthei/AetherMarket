@@ -296,6 +296,80 @@ public static unsafe class GameUi
         return m > 0 ? m : 60;
     }
 
+    /// <summary>A venture for one chosen item: which class goes, from what level, and for what. Null for the random ones.</summary>
+    public static (Profit.RetainerKind Kind, int Level, uint Item)? PickedVenture(uint ventureId)
+    {
+        if (ventureId == 0 || Services.Data.GetExcelSheet<Lumina.Excel.Sheets.RetainerTask>().GetRowOrDefault(ventureId) is not { IsRandom: false } t) return null;
+        Profit.RetainerKind? kind = t.ClassJobCategory.RowId switch
+        {
+            34 => Profit.RetainerKind.Combat, 17 => Profit.RetainerKind.Miner, 18 => Profit.RetainerKind.Botanist, 19 => Profit.RetainerKind.Fisher, _ => null,
+        };
+        var item = Services.Data.GetExcelSheet<Lumina.Excel.Sheets.RetainerTaskNormal>().GetRowOrDefault(t.Task.RowId)?.Item.RowId ?? 0;
+        return kind is { } k && item != 0 ? (k, t.RetainerLevel, item) : null;
+    }
+
+    public static string VentureName(uint ventureId) => PickedVenture(ventureId) is { } v ? ItemLookup.NameFor(v.Item) : "Quick Exploration";
+
+    private const string VentureList = "RetainerTaskSupply";
+    // Where the venture list keeps its level ranges, its rows (each points at a venture's number) and how many rows there are.
+    private const int VlRanges = 40, VlFirstRow = 42, VlRows = 107;
+
+    private static bool IsNumber(AtkValue v) => v.Type is AtkValueType.Int or AtkValueType.UInt;
+
+    /// <summary>For the log when a venture can't be found: what the open list holds.</summary>
+    public static string DescribeVentureList()
+    {
+        if (!IsReady(VentureList)) return "not open";
+        var a = Get(VentureList);
+        if (a->AtkValuesCount <= VlRows) return $"only {a->AtkValuesCount} values";
+        return $"{a->AtkValuesCount} values, ranges {a->AtkValues[VlRanges].Type}={a->AtkValues[VlRanges].Int}, " +
+               $"rows {a->AtkValues[VlRows].Type}={a->AtkValues[VlRows].Int}, first row {a->AtkValues[VlFirstRow].Type}";
+    }
+
+    /// <summary>The venture's row in the open list, or -1 when it isn't in the level range that's showing.</summary>
+    public static int VentureRow(uint ventureId)
+    {
+        if (!IsReady(VentureList)) return -1;
+        var a = Get(VentureList);
+        if (a->AtkValuesCount <= VlRows || !IsNumber(a->AtkValues[VlRows])) return -1;
+        int rows = Math.Clamp(a->AtkValues[VlRows].Int, 0, VlRows - VlFirstRow);
+        for (int i = 0; i < rows; i++)
+        {
+            var v = a->AtkValues[VlFirstRow + i];
+            if (v.Type == AtkValueType.Pointer && v.Pointer != null && *(uint*)v.Pointer == ventureId) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Opens the level range a venture is in (five levels each, highest first).</summary>
+    public static bool ClickVentureRange(int level)
+    {
+        if (!IsReady(VentureList)) return false;
+        var a = Get(VentureList);
+        if (a->AtkValuesCount <= VlRows || !IsNumber(a->AtkValues[VlRanges])) return false;
+        int ranges = a->AtkValues[VlRanges].Int, index = ranges - 1 - (level - 1) / 5;
+        if (ranges is < 1 or > 40 || index < 0 || index >= ranges) return false;
+        UiTrace.Click($"venture levels #{index}");
+        Callback.Fire(a, true, 4, index, Callback.ZeroAtkValue);
+        return true;
+    }
+
+    public static bool ClickVentureRow(int row)
+    {
+        if (row < 0 || !IsReady(VentureList)) return false;
+        UiTrace.Click($"venture #{row}");
+        Callback.Fire(Get(VentureList), true, 5, row, Callback.ZeroAtkValue);
+        return true;
+    }
+
+    /// <summary>The confirmation window is for this venture.</summary>
+    public static bool AsksFor(uint ventureId)
+    {
+        if (!IsReady("RetainerTaskAsk")) return false;
+        var agent = FFXIVClientStructs.FFXIV.Client.UI.Agent.AgentRetainerTask.Instance();
+        return agent != null && agent->RetainerTaskId == ventureId || ShowsText("RetainerTaskAsk", VentureName(ventureId));
+    }
+
     /// <summary>Venture report window: send the retainer out again on the same venture.</summary>
     public static bool ClickVentureReassign()
     {
