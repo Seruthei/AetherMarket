@@ -864,6 +864,7 @@ public sealed partial class Runner : IDisposable
         else
         {
             // Open the price window for this slot.
+            await KeysUp(ct);
             GameUi.OpenListingMenu(slot);
             if (!await WaitFor(() => GameUi.IsReady("ContextMenu"), ct)) { await FailSlot(sec, slot, "Context menu didn't open"); return false; }
             await Act(ct);
@@ -1189,6 +1190,25 @@ public sealed partial class Runner : IDisposable
         }
         return true;
     }
+
+    /// <summary>
+    /// Call before opening a listing's menu. Other plugins have shortcuts on that menu (Shift + right-click to take a
+    /// listing down, for one), and some go by the keys alone: a Shift held to type a capital, in any window, made them
+    /// take down the listing being checked. So the menu waits until the keys are up. After ten seconds it goes ahead:
+    /// a key that never reads as released shouldn't stop every run.
+    /// </summary>
+    private async Task KeysUp(CancellationToken ct)
+    {
+        if (!ShortcutKeyDown()) return;
+        if (!await WaitFor(() => !ShortcutKeyDown(), ct, 10_000))
+            Services.Log.Information("Shift, Ctrl or Alt has been down for 10 seconds; carrying on");
+    }
+
+    private static bool ShortcutKeyDown() =>
+        GetAsyncKeyState(0x10) < 0 || GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x12) < 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 
     /// <summary>Waits for a condition while clicking through retainer speech bubbles.</summary>
     private async Task<bool> WaitWithTalk(Func<bool> cond, CancellationToken ct)

@@ -24,6 +24,7 @@ public sealed partial class Runner
         int total = GameUi.RetainerMarketItems()?.Count ?? -1, market = OnMarket(), bags = GameUi.CountInBags(itemId, info.IsHq);
         if (total < 1 || market < 1) return "the list couldn't be read";
         if (GameUi.FreeBagSlots() < 1) return "your bags are full";
+        await KeysUp(ct);
         GameUi.OpenListingMenu(row);
         if (!await WaitFor(() => GameUi.ContextMenuTexts().Count > 0, ct)) return "its menu didn't open";
         await Act(ct);

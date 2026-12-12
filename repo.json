@@ -3,7 +3,7 @@
     "Author":  "Seruthei",
     "Name":  "AetherMarket",
     "InternalName":  "AetherMarket",
-    "AssemblyVersion":  "0.1.17.0",
+    "AssemblyVersion":  "0.1.18.0",
     "Punchline":  "Sells your bags and keeps your retainers\u0027 listings cheapest, with pricing guards. Plus ways to make gil.",
     "Description":  "Lists items from your bags by your own sell rules, undercuts at the summoning bell and flags anything that trips a pricing guard instead of dumping it. Make gil finds what\u0027s worth crafting, gathering and venturing for on your world, and the GC seals page buys cheap turn-in gear. Open with /aethermarket or /am.",
     "ApplicableVersion":  "any",
@@ -18,8 +18,8 @@
     "RepoUrl":  "https://github.com/Seruthei/AetherMarket",
     "IsHide":  false,
     "IsTestingExclusive":  false,
-    "DownloadLinkInstall":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.17.0/AetherMarket.zip",
-    "DownloadLinkUpdate":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.17.0/AetherMarket.zip",
-    "DownloadLinkTesting":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.17.0/AetherMarket.zip"
+    "DownloadLinkInstall":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.18.0/AetherMarket.zip",
+    "DownloadLinkUpdate":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.18.0/AetherMarket.zip",
+    "DownloadLinkTesting":  "https://github.com/Seruthei/AetherMarket/releases/download/v0.1.18.0/AetherMarket.zip"
 }
 ]
