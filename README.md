@@ -60,6 +60,20 @@ it took up a slot. A cheap item that sells in hours can beat an expensive one th
 
 ![The Make gil page: tiles for crafting, gathering, map gathering, monster drops, retainer ventures, crafting leves, vendor buys, coffers, desynthesis, the Doman Enclave, treasure maps and stack splitting](images/make-gil.png)
 
+### Choose what your retainers bring back
+
+**Retainer ventures** suggests the best-paying venture for each retainer. They share out what your world buys in a day, so they
+don't all bring back the same thing. Press **Use this**, and runs send that retainer on it from then on:
+
+![The Retainer ventures page: a suggestion for each retainer with its gil and sales a day, two already in use, and the full list for one retainer below](images/ventures.png)
+
+### Warnings before you spend gil
+
+Make gil checks the last 30 days of sales and marks items to be careful with, such as a long gap in sales, only one or two
+people buying, or a price well above the usual. The warnings show in gathering, ventures, vendor buys and currencies too. Open a row to see why:
+
+![Crafting results with warnings: above usual price, others ask too much, profit looks too good, expensive and slow, and a 12-day gap in sales that's opened to explain it](images/warnings.png)
+
 ### Every number, shown
 
 Crafting counts each material at wherever it's cheapest: an NPC, your world, or another world when the trip saves enough.
@@ -74,6 +88,7 @@ Nothing, for runs at a summoning bell you've opened yourself. Optional:
 - [vnavmesh](https://github.com/awgil/ffxiv_navmesh): walks to a bell or a market board
 - Lifestream: teleports, the inn room, and world travel for GC seals
 - Gather & Chill: gathers timeworn maps for Make gil
+- [Market Board](https://github.com/fmauNeko/MarketBoardPlugin): click an item on Make gil to see its listings and sale history
 - AutoRetainer: Autopilot can start right after it's done
 - AetherDuty: pauses between duties so the GC seals queue can be bought, and can start a run between duties
 

@@ -535,7 +535,7 @@ internal static class ProfitPage
                 Widgets.Colored($"{best.Cells[0].Text} gil per venture · sells {best.Cells[3].Text} a day", Theme.TextMuted);
                 Widgets.Tip(best.Sub);
             }
-            if (best != null && (inUse == 0 || best.Venture == inUse) && best.Tags.FirstOrDefault(t => t.Text.EndsWith("GAP IN SALES")) is { } gap)
+            if (best != null && (inUse == 0 || best.Venture == inUse) && ProfitTools.SalesWarning(best) is { } gap)
             {
                 ImGui.SameLine();
                 Widgets.Pill(gap.Text, Theme.Amber);
@@ -641,8 +641,25 @@ internal static class ProfitPage
                 GameIcon.Draw(icon, RowHeight - 2);
                 x = RowHeight + 6;
             }
+            var name = Widgets.Fit(row.Name, Widgets.CellRight - pos.X - x);
+            // The icon and the name open the item in Market Board. The rest of the row still opens its details.
+            bool over = false;
+            if (row.Item != 0 && MarketBoard.Ready)
+            {
+                bool Link(string id, Vector2 at, Vector2 size)
+                {
+                    ImGui.SetCursorScreenPos(at);
+                    if (ImGui.InvisibleButton(id, size)) MarketBoard.Open(row.Item);
+                    if (!ImGui.IsItemHovered()) return false;
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    Widgets.Tooltip("Open in Market Board: its listings and sale history. Click the rest of the row for details.");
+                    return true;
+                }
+                if (x > 0) over = Link("##mbicon", pos, new Vector2(RowHeight - 2));
+                over |= Link("##mbname", pos + new Vector2(x, 1), new Vector2(Math.Max(1, ImGui.CalcTextSize(name).X), lh));
+            }
             ImGui.SetCursorScreenPos(pos + new Vector2(x, 1));
-            Widgets.Colored(Widgets.Fit(row.Name, Widgets.CellRight - pos.X - x), row.Best ? Theme.Good : Theme.Text);
+            Widgets.Colored(name, over ? Theme.Accent : row.Best ? Theme.Good : Theme.Text);
             ImGui.SetCursorScreenPos(pos + new Vector2(x, lh + 4));
             // Tags go before the note, which can be cut off by the column's edge.
             foreach (var t in row.Tags.Take(3))
@@ -706,6 +723,11 @@ internal static class ProfitPage
             ImGui.PopID();
         }
         if (row.Spots.Count > 10) Widgets.Faint($"…and {row.Spots.Count - 10} more places.");
+        if (row.Item != 0 && MarketBoard.Ready)
+        {
+            if (Widgets.SmallButton("Open in Market Board")) MarketBoard.Open(row.Item);
+            ImGui.SameLine();
+        }
         if (Widgets.SmallButton("Copy name", ButtonKind.Ghost)) ImGui.SetClipboardText(row.Name[(row.Name.IndexOf("× ", StringComparison.Ordinal) is var c and >= 0 ? c + 2 : 0)..]);
         ImGui.Unindent(18);
         ImGui.Dummy(new Vector2(0, 4));

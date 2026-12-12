@@ -32,17 +32,23 @@ public sealed record Quote(int MinNq, int MinHq, double AvgNq, double AvgHq, dou
     public int CheapestAny => MinNq > 0 && MinHq > 0 ? Math.Min(MinNq, MinHq) : Math.Max(MinNq, MinHq);
 }
 
+/// <summary>One past sale. The buyer is only used to count how many different people are buying.</summary>
+public readonly record struct Sale(int Price, bool Hq, DateTime At, int Quantity = 1, string Buyer = "");
+
 /// <summary>How one quality of an item sold on a world over the last 30 days. The quote only looks at the last 4.</summary>
 /// <param name="Sales">How many sales (not units).</param>
 /// <param name="GapDays">The longest stretch without one, up to now. 0 when nothing sold at all.</param>
 /// <param name="Usual">The middle price.</param>
-public sealed record SaleMonth(int Sales, double GapDays, int Usual)
+/// <param name="Recent">How many (units) sold in the last 4 days, the stretch sold/day looks at.</param>
+/// <param name="Buyers">How many different people bought those.</param>
+/// <param name="Most">The most any one of them bought.</param>
+public sealed record SaleMonth(int Sales, double GapDays, int Usual, int Recent = 0, int Buyers = 0, int Most = 0)
 {
-    public const int Days = 30;
+    public const int Days = 30, RecentDays = 4;
     public static readonly SaleMonth None = new(0, 0, 0);
 
     /// <param name="complete">The sales go back the whole month, so the time before the first one counts too.</param>
-    public static SaleMonth Of(IEnumerable<(int Price, bool Hq, DateTime At)> all, bool hq, bool complete, DateTime now)
+    public static SaleMonth Of(IEnumerable<Sale> all, bool hq, bool complete, DateTime now)
     {
         var start = now.AddDays(-Days);
         var sales = all.Where(s => s.Hq == hq && s.At >= start).OrderBy(s => s.At).ToList();
@@ -54,7 +60,11 @@ public sealed record SaleMonth(int Sales, double GapDays, int Usual)
             gap = Math.Max(gap, (at - last).TotalDays);
             last = at;
         }
-        return new SaleMonth(sales.Count, gap, sales.Select(s => s.Price).OrderBy(p => p).ElementAt(sales.Count / 2));
+        // A sale without a name counts as its own buyer, so a missing name never causes a warning.
+        var buyers = sales.Where(s => s.At >= now.AddDays(-RecentDays)).Select((s, i) => (Who: s.Buyer.Length > 0 ? s.Buyer : $"#{i}", s.Quantity))
+                          .GroupBy(s => s.Who).Select(g => g.Sum(s => s.Quantity)).ToList();
+        return new SaleMonth(sales.Count, gap, sales.Select(s => s.Price).OrderBy(p => p).ElementAt(sales.Count / 2),
+                             buyers.Sum(), buyers.Count, buyers.DefaultIfEmpty(0).Max());
     }
 }
 
@@ -175,14 +185,14 @@ public sealed class ProfitMarket
     // ------------------------------------------------------------------ the last month
 
     private const int MonthEntries = 300;
-    private static readonly string MonthQuery = $"?entriesWithin={SaleMonth.Days * 86400}&entriesToReturn={MonthEntries}&fields=items.entries.timestamp,items.entries.hq,items.entries.pricePerUnit";
+    private static readonly string MonthQuery = $"?entriesWithin={SaleMonth.Days * 86400}&entriesToReturn={MonthEntries}&fields=items.entries.timestamp,items.entries.hq,items.entries.pricePerUnit,items.entries.quantity,items.entries.buyerName";
     private readonly ConcurrentDictionary<(string, uint), (SaleMonth Nq, SaleMonth Hq, DateTime At)> months = new();
 
     /// <summary>How an item sold over the last 30 days. Null = not asked.</summary>
     public SaleMonth? Month(string place, uint item, bool hq) => months.TryGetValue((place, item), out var m) ? hq ? m.Hq : m.Nq : null;
 
     /// <summary>For tests: as if Universalis had just given these sales.</summary>
-    internal void SeedMonth(string place, uint item, List<(int Price, bool Hq, DateTime At)> sales, bool complete = true)
+    internal void SeedMonth(string place, uint item, List<Sale> sales, bool complete = true)
         => months[(place, item)] = (SaleMonth.Of(sales, false, complete, DateTime.UtcNow), SaleMonth.Of(sales, true, complete, DateTime.UtcNow), DateTime.Now);
 
     /// <summary>Fetches a month of sales for whatever is missing or older than maxAge. Returns how many items failed.</summary>
@@ -203,8 +213,9 @@ public sealed class ProfitMarket
                     foreach (var p in all.EnumerateObject())
                     {
                         if (!uint.TryParse(p.Name, out var id) || !p.Value.TryGetProperty("entries", out var es) || es.ValueKind != JsonValueKind.Array) continue;
-                        var sales = es.EnumerateArray().Select(e => (Price: (int)Num(e, "pricePerUnit"), Hq: e.TryGetProperty("hq", out var h) && h.ValueKind == JsonValueKind.True,
-                                                                     At: DateTimeOffset.FromUnixTimeSeconds((long)Num(e, "timestamp")).UtcDateTime)).Where(x => x.Price > 0).ToList();
+                        var sales = es.EnumerateArray().Select(e => new Sale((int)Num(e, "pricePerUnit"), e.TryGetProperty("hq", out var h) && h.ValueKind == JsonValueKind.True,
+                                                                             DateTimeOffset.FromUnixTimeSeconds((long)Num(e, "timestamp")).UtcDateTime, Math.Max(1, (int)Num(e, "quantity")),
+                                                                             e.TryGetProperty("buyerName", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()! : "")).Where(x => x.Price > 0).ToList();
                         // A full reply may have left older sales out, so what's before the first one isn't a gap.
                         bool complete = es.GetArrayLength() < MonthEntries;
                         got.Add(id);

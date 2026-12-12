@@ -163,14 +163,37 @@ public sealed class ProfitTools
             "Sold/day only counts the last 4 days, so yours may take longer than it looks."));
     }
 
+    private const int FewBuyers = 2, FewAtHighPrice = 5, BulkEach = 10;
+
+    /// <summary>The price comes from the last 4 days. Well above the month's usual means it may fall back.</summary>
+    private static bool AboveUsual(SaleMonth month, int sale) => month.Sales >= 5 && sale >= month.Usual * 1.5 && sale - month.Usual >= 1000;
+
+    /// <summary>
+    /// Lots sold a day, but to one or two people buying in bulk: it stops when they do. Three to five is normal for materials
+    /// (two thirds of the best gathering rows on Omega and Gilgamesh, 2026-12-12), so those only count when the price is up too.
+    /// Things bought one or two at a time don't count: few sales and few buyers is then the same thing, and sold/day shows it.
+    /// </summary>
+    private void WarnBuyers(ToolRow row, PlayerInfo me, uint item, bool hq, int sale = 0)
+    {
+        if (market.Month(me.World, item, hq) is not { Buyers: > 0 } m || m.Recent < m.Buyers * BulkEach) return;
+        if (m.Buyers > (AboveUsual(m, sale) ? FewAtHighPrice : FewBuyers)) return;
+        row.Tags.Insert(0, new($"ONLY {m.Buyers} BUYER{(m.Buyers == 1 ? "" : "S")}", Tone.Warn,
+            $"{Gil(m.Recent)} sold on {me.World} in the last {SaleMonth.RecentDays} days, but " +
+            (m.Buyers == 1 ? "one person bought all of them." : $"only {m.Buyers} people bought them, and one took {Gil(m.Most)}.") +
+            " Once they have enough, sold/day can drop fast, so don't stock up on it."));
+    }
+
+    /// <summary>The warning about how steadily something sells, for places with room for only one.</summary>
+    public static Tag? SalesWarning(ToolRow row) => row.Tags.FirstOrDefault(t => t.Text.EndsWith("GAP IN SALES") || t.Text.StartsWith("ONLY "));
+
     /// <summary>Warnings about prices that shouldn't be taken at face value.</summary>
     private void Warn(ToolRow row, PlayerInfo me, uint item, bool hq, int min, double avg, double perDay)
     {
         row.Sells.Add((item, hq));
-        WarnGap(row, me);
-        // The price comes from the last 4 days. Well above the month's usual means it may fall back.
         int sale = Quote.Expected(min, avg);
-        if (market.Month(me.World, item, hq) is { Sales: >= 5 } month && sale >= month.Usual * 1.5 && sale - month.Usual >= 1000)
+        WarnBuyers(row, me, item, hq, sale);
+        WarnGap(row, me);
+        if (market.Month(me.World, item, hq) is { } month && AboveUsual(month, sale))
             row.Tags.Add(new("ABOVE USUAL PRICE", Tone.Warn, $"Priced at {Gil(sale)} from the last 4 days, but over the last 30 it usually went for around {Gil(month.Usual)}. It may drop back."));
         if (min > 0 && avg > 0 && min >= avg * 4 && min - avg >= 20000)
             row.Tags.Add(new("OTHERS ASK TOO MUCH", Tone.Warn, $"Other sellers start at {Gil(min)}, but it really sells for about {Gil(avg)}. The profit here counts on the {Gil(avg)}."));
@@ -828,6 +851,7 @@ public sealed class ProfitTools
             var row = Row(item, (double)profit / b.Quantity * Math.Min(b.Quantity, unitsPerDay),
                           $"Buy the stack of {b.Quantity}, relist in {size}s ({pieces} listing{(pieces == 1 ? "" : "s")})");
             row.Sells.Add((item, false));
+            WarnBuyers(row, me, item, false);
             WarnGap(row, me);
             if (pieces > 5) row.Tags.Add(new($"{pieces} SLOTS", Tone.Warn, $"Splitting it into {size}s takes {pieces} retainer slots. Bigger pieces use fewer, but sell for less each."));
             if (days > 3) row.Tags.Add(new(Slow, Tone.Warn, $"Small buyers take about {unitsPerDay:0.#} a day, so the whole stack needs around {days:0} days."));
